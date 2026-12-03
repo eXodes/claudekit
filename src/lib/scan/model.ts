@@ -8,6 +8,7 @@ export type Kind = "setting" | "hook" | "mcp" | "plugin" | "skill" | "agent" | "
 export type Item = {
   id: string; kind: Kind; name: string; layer: Layer; project?: string; file: string;
   keyPath?: string[]; value: unknown; readonly: boolean; fromPlugin?: string; error?: string; disabled?: boolean;
+  detail?: string; sources?: { file: string; value: unknown }[];
 };
 
 type Ctx = { layer: Layer; project?: string; file: string; readonly: boolean; fromPlugin?: string };
@@ -119,11 +120,40 @@ async function pluginItems(host: Host, text: string): Promise<Item[]> {
 function extensionItems(c: Ctx, text: string): Item[] {
   const r = parseJson(text);
   if (!r.ok || !isObj(r.value)) return [badJson(c, r.ok ? "top-level value is not an object" : r.error)];
-  if (base(c.file) === "extensions-installations.json") {
+  if (base(c.file) === INSTALLS) {
     const reg = isObj(r.value.extensions) ? r.value.extensions : r.value;
     return Object.entries(reg).map(([id, v]) => mk(c, "extension", id, v));
   }
   return [mk(c, "extension", base(c.file).replace(/\.json$/, ""), r.value)];
+}
+
+const INSTALLS = "extensions-installations.json";
+const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+
+// One item per extension id: the installations entry is primary, per-extension settings files ride along as sources.
+function mergeExtensions(items: Item[]): Item[] {
+  const groups = new Map<string, Item[]>();
+  for (const i of items) if (i.kind === "extension" && !i.error) groups.set(i.name, [...(groups.get(i.name) ?? []), i]);
+  const done = new Set<string>();
+  return items.flatMap((i) => {
+    if (i.kind !== "extension" || i.error) return [i];
+    if (done.has(i.name)) return [];
+    done.add(i.name);
+    const g = groups.get(i.name)!;
+    const primary = g.find((x) => base(x.file) === INSTALLS) ?? g[0];
+    const rest = g.filter((x) => x !== primary);
+    const v = isObj(primary.value) ? primary.value : {};
+    const m = base(primary.file) === INSTALLS && isObj(v.manifest) ? v.manifest : {};
+    const author = isObj(m.author) ? str(m.author.name) : undefined;
+    const version = str(m.version) ?? str(v.version);
+    const detail = [version, author].filter(Boolean).join(" · ");
+    return [{
+      ...primary,
+      name: str(m.display_name) ?? str(m.name) ?? primary.name,
+      ...(detail ? { detail } : {}),
+      ...(rest.length ? { sources: rest.map((x) => ({ file: x.file, value: x.value })) } : {}),
+    }];
+  });
 }
 
 async function fileItems(host: Host, t: Tracked): Promise<Item[]> {
@@ -146,8 +176,9 @@ export async function buildModel(host: Host, tracked: Tracked[]): Promise<{ item
       items.push(mk({ layer: t.layer, project: t.project, file: t.path, readonly: true }, "setting", base(t.path), null, undefined, `read-failed: ${e instanceof Error ? e.message : String(e)}`));
     }
   }
+  const merged = mergeExtensions(items);
   const missingProjects: string[] = [];
   for (const p of new Set(tracked.flatMap((t) => (t.project ? [t.project] : []))))
     if (!(await host.stat(p))) missingProjects.push(p);
-  return { items, missingProjects };
+  return { items: merged, missingProjects };
 }

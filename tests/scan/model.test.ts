@@ -5,6 +5,7 @@ import { createMemoryHost } from "../support/memory-host";
 import { APP, GONE, homeFiles } from "../fixtures/home";
 
 const H = "/Users/exo";
+const D = `${H}/Library/Application Support/Claude`;
 const scan = async (files = homeFiles(), projects = [APP]) => {
   const host = createMemoryHost(files);
   return buildModel(host, await listTracked(host, projects, true));
@@ -63,9 +64,26 @@ describe("buildModel", () => {
     expect(find(items, (i) => i.layer === "desktop" && i.kind === "mcp")).toMatchObject({ name: "filesystem", readonly: false, keyPath: ["mcpServers", "filesystem"] });
     expect(items.some((i) => i.layer === "desktop" && i.name === "preferences")).toBe(false);
     const ext = items.filter((i) => i.kind === "extension");
-    expect(ext.length).toBe(2);
-    expect(ext.every((i) => i.readonly && i.layer === "desktop" && i.name === "ext-a")).toBe(true);
-    expect(new Set(ext.map((i) => i.id)).size).toBe(2);
+    expect(ext).toHaveLength(1);
+    expect(ext[0]).toMatchObject({ readonly: true, layer: "desktop", name: "ext-a", file: `${D}/extensions-installations.json`, detail: "1.0.0" });
+    expect(ext[0].sources).toEqual([{ file: `${D}/Claude Extensions Settings/ext-a.json`, value: { isEnabled: true, userConfig: {} } }]);
+  });
+
+  it("merges each extension into one item labelled from its manifest", async () => {
+    const id = "ant.dir.ant.anthropic.filesystem";
+    const manifest = { name: "filesystem", display_name: "Filesystem", version: "2026.7.10", author: { name: "Anthropic" } };
+    const files = {
+      ...homeFiles(),
+      [`${D}/extensions-installations.json`]: JSON.stringify({ extensions: { [id]: { id, version: "2026.7.10", manifest }, "ant.dir.x": { id: "ant.dir.x", manifest: { name: "x" } } } }),
+      [`${D}/Claude Extensions Settings/${id}.json`]: JSON.stringify({ isEnabled: false, userConfig: { allowed_directories: ["/tmp"] } }),
+      [`${D}/Claude Extensions Settings/orphan.json`]: JSON.stringify({ isEnabled: true }),
+    };
+    const ext = (await scan(files)).items.filter((i) => i.kind === "extension");
+    expect(ext.map((i) => [i.name, i.detail ?? ""])).toEqual([["Filesystem", "2026.7.10 · Anthropic"], ["x", ""], ["ext-a", ""], ["orphan", ""]]);
+    expect(ext[0].id).toContain(`:extension:${id}`);
+    expect(ext[0].sources?.map((s) => s.value)).toEqual([{ isEnabled: false, userConfig: { allowed_directories: ["/tmp"] } }]);
+    expect(ext[3]).toMatchObject({ file: `${D}/Claude Extensions Settings/orphan.json` });
+    expect(ext[3].sources).toBeUndefined();
   });
 
   it("builds project items per layer", async () => {

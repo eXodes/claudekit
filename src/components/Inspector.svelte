@@ -145,6 +145,11 @@
   {:else}
     <pre>{show(item.value)}</pre>
   {/if}
+  {#each item.sources ?? [] as src (src.file)}
+    <h3>Extension settings</h3>
+    <p class="src"><code>{src.file}</code></p>
+    <pre>{show(src.value)}</pre>
+  {/each}
 </article>
 
 <style>
@@ -166,6 +171,12 @@
   .meta {
     margin: 0.1rem 0 0.75rem;
     color: var(--muted);
+  }
+  .src {
+    margin: 0 0 0.4rem;
+    color: var(--muted);
+    font-size: 12px;
+    word-break: break-all;
   }
   .desc {
     margin: -0.4rem 0 0.75rem;

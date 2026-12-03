@@ -201,7 +201,7 @@ describe("frontmatter and preview leak paths", () => {
   flows.forEach((t, n) => (files[`${F}/f${n}.md`] = t));
   const agents = flows.map((_, n) => item({ id: `f${n}`, kind: "agent", name: `f${n}`, file: `${F}/f${n}.md`, value: { frontmatter: {}, body: "body\n" } }));
   const mem = item({ id: "mem", kind: "memory", name: "CLAUDE.md", file: MEM, layer: "project-shared", value: MEM_TEXT });
-  const ext = item({ id: "ext", kind: "extension", name: "ext-a", file: EXT, layer: "desktop", readonly: true, value: { userConfig: { conn: "hunter2" } } });
+  const ext = item({ id: "ext", kind: "extension", name: "ext-a", file: EXT, layer: "desktop", readonly: true, value: { userConfig: { conn: "hunter2" } }, sources: [{ file: EXT, value: { userConfig: { token: "hunter2" } } }] });
   const bad = item({ id: "bad", kind: "setting", name: "settings.json", file: "/x/settings.json", value: null, error: "invalid-json: x" });
   const onPropose = vi.fn<(p: Proposal) => void>();
   const tools = makeTools(() => ({ items: [...agents, mem, ext, bad, MODEL], findings: [], read: async (p: string) => files[p] ?? null }), onPropose, []);
