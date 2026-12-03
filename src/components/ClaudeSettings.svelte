@@ -3,25 +3,12 @@
   import { sha256 } from "../lib/history/hash";
   import { getAt } from "../lib/json/keypath";
   import { parseFrontmatter } from "../lib/scan/frontmatter";
+  import { formFields, PINNED, type Field } from "../lib/schema/settings";
   import { layerFile, overriddenBy, setFrontmatterKey, targets } from "../lib/views/prefs";
 
-  type Field = { key: string[]; label: string; type: "text" | "select" | "bool" | "int"; options?: string[]; list?: string };
-  const EFFORT = ["low", "medium", "high", "xhigh"];
-  const FIELDS: Field[] = [
-    { key: ["model"], label: "Default model", type: "text", list: "model-aliases" },
-    { key: ["effortLevel"], label: "Effort", type: "select", options: EFFORT },
-    { key: ["maxEffortLevel"], label: "Maximum effort", type: "select", options: [...EFFORT, "max"] },
-    { key: ["permissions", "defaultMode"], label: "Permission mode", type: "select", options: ["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions", "manual"] },
-    { key: ["alwaysThinkingEnabled"], label: "Thinking", type: "bool" },
-    { key: ["fastMode"], label: "Fast mode", type: "bool" },
-    { key: ["outputStyle"], label: "Output style", type: "text" },
-    { key: ["language"], label: "Language", type: "text" },
-    { key: ["theme"], label: "Theme", type: "select", options: ["auto", "dark", "light", "dark-daltonized", "light-daltonized", "dark-ansi", "light-ansi"] },
-    { key: ["editorMode"], label: "Editor mode", type: "select", options: ["normal", "vim"] },
-    { key: ["autoUpdatesChannel"], label: "Update channel", type: "select", options: ["latest", "stable"] },
-    { key: ["autoMemoryEnabled"], label: "Auto memory", type: "bool" },
-    { key: ["cleanupPeriodDays"], label: "Keep sessions (days)", type: "int" },
-  ];
+  const FIELDS = formFields();
+  const common = FIELDS.filter((f) => PINNED.includes(f.key.join(".")));
+  const rest = FIELDS.filter((f) => !PINNED.includes(f.key.join(".")));
   const ALIASES = ["default", "best", "sonnet", "opus", "haiku", "fable", "sonnet[1m]", "opus[1m]", "opusplan", "opusplan[1m]", "claude-sonnet-5", "claude-opus-5-5"];
   const AGENT_MODELS = ["inherit", "sonnet", "opus", "haiku", "fable", "claude-sonnet-5", "claude-opus-5-5"];
 
@@ -46,7 +33,8 @@
     const t = s.trim();
     if (!t) return { value: undefined };
     if (f.type === "bool") return { value: t === "on" };
-    if (f.type === "int") return /^\d+$/.test(t) && Number(t) >= 1 ? { value: Number(t) } : "Use a whole number of 1 or more";
+    if (f.type === "int") return /^-?\d+$/.test(t) ? { value: Number(t) } : "Use a whole number";
+    if (f.type === "number") return t !== "" && Number.isFinite(Number(t)) ? { value: Number(t) } : "Use a number";
     return { value: t };
   }
 
@@ -73,7 +61,7 @@
     const p = parse(f, drafts[id(f)] ?? "");
     if (typeof p === "string") return void (status = { ok: false, text: p });
     const label = options.find((o) => o.id === targetId)?.label ?? "Global";
-    if (await run(() => app.writeKey(file, f.key, p.value, current(f), "preferences"), `Saved ${f.label.toLowerCase()} in ${label}.`)) delete drafts[id(f)];
+    if (await run(() => app.writeKey(file, f.key, p.value, current(f), "preferences"), `Saved ${id(f)} in ${label}.`)) delete drafts[id(f)];
   }
 
   const agents = $derived(app.items.filter((i) => i.kind === "agent" && canEdit(i)));
@@ -81,6 +69,12 @@
     const m = (v as { frontmatter?: Record<string, unknown> })?.frontmatter?.model;
     return typeof m === "string" ? m : "";
   };
+  let filter = $state("");
+  const shownRest = $derived.by(() => {
+    const q = filter.trim().toLowerCase();
+    return q ? rest.filter((f) => `${id(f)} ${f.description ?? ""}`.toLowerCase().includes(q)) : rest;
+  });
+
   let agentDrafts = $state<Record<string, string>>({});
 
   async function saveAgent(file: string, name: string) {
@@ -110,31 +104,44 @@
   <datalist id="model-aliases">{#each ALIASES as a}<option value={a}></option>{/each}</datalist>
   <datalist id="agent-models">{#each AGENT_MODELS as a}<option value={a}></option>{/each}</datalist>
 
+  {#snippet row(f: Field)}
+    {@const over = overriddenBy(app.items, target, f.key, app.prefs.projects)}
+    {@const value = shown(f)}
+    <span class="label" title={f.description}><code>{id(f)}</code></span>
+    <span class="control">
+      {#if f.type === "select" || f.type === "bool"}
+        <select value={value} onchange={(e) => (drafts[id(f)] = e.currentTarget.value)} aria-label={id(f)}>
+          <option value="">Not set</option>
+          {#if f.type === "select" && value && !f.options!.includes(value)}<option value={value}>{value}</option>{/if}
+          {#each f.type === "bool" ? ["on", "off"] : f.options! as o}<option value={o}>{f.type === "bool" ? (o === "on" ? "On" : "Off") : o}</option>{/each}
+        </select>
+      {:else}
+        <input value={value} oninput={(e) => (drafts[id(f)] = e.currentTarget.value)} list={id(f) === "model" ? "model-aliases" : f.suggest ? `opts-${id(f)}` : undefined} inputmode={f.type === "int" ? "numeric" : f.type === "number" ? "decimal" : undefined} placeholder="Not set" aria-label={id(f)} />
+        {#if f.suggest}<datalist id="opts-{id(f)}">{#each f.suggest as o}<option value={o}></option>{/each}</datalist>{/if}
+      {/if}
+      <button onclick={() => save(f)} disabled={busy || drafts[id(f)] === undefined || drafts[id(f)] === show(current(f))}>Save</button>
+    </span>
+    <span class="note">
+      {#if over.length}<span class="warn">Overridden by {over.join(", ")}</span>{/if}
+      {#if id(f) === "permissions.defaultMode" && target.layer !== "global" && (value === "auto" || value === "bypassPermissions")}
+        <span class="warn">Ignored from project files</span>
+      {/if}
+      {#if !over.length && f.description}<span class="desc">{f.description}</span>{/if}
+    </span>
+  {/snippet}
+
   <div class="grid">
-    {#each FIELDS as f (id(f))}
-      {@const over = overriddenBy(app.items, target, f.key, app.prefs.projects)}
-      {@const value = shown(f)}
-      <span class="label">{f.label}</span>
-      <span class="control">
-        {#if f.type === "select" || f.type === "bool"}
-          <select value={value} onchange={(e) => (drafts[id(f)] = e.currentTarget.value)} aria-label={f.label}>
-            <option value="">Not set</option>
-            {#if f.type === "select" && value && !f.options!.includes(value)}<option value={value}>{value}</option>{/if}
-            {#each f.type === "bool" ? ["on", "off"] : f.options! as o}<option value={o}>{f.type === "bool" ? (o === "on" ? "On" : "Off") : o}</option>{/each}
-          </select>
-        {:else}
-          <input value={value} oninput={(e) => (drafts[id(f)] = e.currentTarget.value)} list={f.list} inputmode={f.type === "int" ? "numeric" : undefined} placeholder="Not set" aria-label={f.label} />
-        {/if}
-        <button onclick={() => save(f)} disabled={busy || drafts[id(f)] === undefined || drafts[id(f)] === show(current(f))}>Save</button>
-      </span>
-      <span class="note">
-        {#if over.length}<span class="warn">Overridden by {over.join(", ")}</span>{/if}
-        {#if id(f) === "permissions.defaultMode" && target.layer !== "global" && (value === "auto" || value === "bypassPermissions")}
-          <span class="warn">Ignored from project files</span>
-        {/if}
-      </span>
-    {/each}
+    {#each common as f (id(f))}{@render row(f)}{/each}
   </div>
+
+  <details>
+    <summary>All settings <span class="muted">{rest.length}</span></summary>
+    <input class="filter" type="search" bind:value={filter} placeholder="Filter settings" aria-label="Filter settings" />
+    <div class="grid">
+      {#each shownRest as f (id(f))}{@render row(f)}{/each}
+    </div>
+    <p class="muted">Lists, objects, hooks and env are edited from Home.</p>
+  </details>
 
   <h3>Agent models</h3>
   {#if agents.length}
@@ -208,6 +215,23 @@
   }
   .warn {
     color: var(--warn);
+  }
+  .desc {
+    color: var(--muted);
+  }
+  .label code {
+    color: var(--text);
+    font-size: 12px;
+    word-break: break-all;
+  }
+  summary {
+    cursor: default;
+    font-weight: 600;
+    margin: 0.5rem 0;
+  }
+  .filter {
+    width: 20rem;
+    margin-bottom: 0.5rem;
   }
   .muted {
     color: var(--muted);

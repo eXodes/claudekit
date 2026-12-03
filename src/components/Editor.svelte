@@ -2,6 +2,7 @@
   import { sha256 } from "../lib/history/hash";
   import { getAt, parseJson } from "../lib/json/keypath";
   import { app, validateText } from "../lib/state.svelte";
+  import { isSettingsFile, settingWarnings } from "../lib/schema/settings";
   import type { Item } from "../lib/scan/model";
   import DiffView from "./DiffView.svelte";
 
@@ -45,6 +46,12 @@
       return p.ok ? null : `Invalid JSON: ${p.error}`;
     }
     return validateText(item.file, text);
+  });
+
+  const warnings = $derived.by(() => {
+    if (error || !isSettingsFile(item.file)) return [];
+    const p = parseJson(text);
+    return p.ok ? settingWarnings(item.keyPath ?? [], p.value) : [];
   });
 
   async function save() {
@@ -92,6 +99,7 @@
   {#if loaded}
     <textarea bind:value={text} spellcheck="false" aria-invalid={!!error}></textarea>
     <p class="status" class:bad={!!error}>{error ?? (text === original ? "No changes" : "Valid")}</p>
+    {#each warnings as w}<p class="status warn">{w}</p>{/each}
     {#if showDiff && text !== original}<DiffView before={original} after={text} />{/if}
   {/if}
   {#if failure}<p class="status bad">{failure}</p>{/if}
@@ -133,6 +141,9 @@
     margin: 0;
     font-size: 12px;
     color: var(--muted);
+  }
+  .status.warn {
+    color: var(--warn);
   }
   .status.bad {
     color: var(--err);

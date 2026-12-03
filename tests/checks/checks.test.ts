@@ -5,6 +5,7 @@ import { mcpDuplicate } from "../../src/lib/checks/mcp-duplicate";
 import { pluginUnused } from "../../src/lib/checks/plugin-unused";
 import { settingShadowed } from "../../src/lib/checks/setting-shadowed";
 import { unknownSetting } from "../../src/lib/checks/unknown-setting";
+import { deprecatedSetting } from "../../src/lib/checks/deprecated-setting";
 import { invalidJson } from "../../src/lib/checks/invalid-json";
 import type { Item } from "../../src/lib/scan/model";
 import { createMemoryHost } from "../support/memory-host";
@@ -127,8 +128,22 @@ describe("unknown-setting", () => {
       item({ id: "b", kind: "setting", name: "model" }),
       item({ id: "c", kind: "setting", name: "diffTool" }),
       item({ id: "d", kind: "setting", name: "preferences", layer: "desktop" }),
+      item({ id: "e", kind: "setting", name: "hasTrustDialogAccepted", layer: "project-local", file: "/Users/exo/.claude.json" }),
+      item({ id: "f", kind: "setting", name: "maxEffortLevel" }),
+      item({ id: "g", kind: "setting", name: "skipWebFetchPreflight" }),
     ], host);
     expect(f.map((x) => [x.itemId, x.severity])).toEqual([["a", "warning"]]);
+  });
+});
+
+describe("deprecated-setting", () => {
+  it("notes deprecated keys from the schema", async () => {
+    const f = await deprecatedSetting.run([
+      item({ id: "a", kind: "setting", name: "includeCoAuthoredBy", value: false }),
+      item({ id: "b", kind: "setting", name: "attribution" }),
+      item({ id: "c", kind: "setting", name: "includeCoAuthoredBy", layer: "desktop" }),
+    ], host);
+    expect(f).toEqual([{ check: "deprecated-setting", severity: "info", itemId: "a", message: `"includeCoAuthoredBy" is deprecated. Use 'attribution' instead.` }]);
   });
 });
 

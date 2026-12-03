@@ -1,5 +1,6 @@
 import type { Host } from "../platform/host";
 import type { Item } from "../scan/model";
+import { deprecatedSetting } from "./deprecated-setting";
 import { hookMissingScript } from "./hook-missing-script";
 import { invalidJson } from "./invalid-json";
 import { mcpDuplicate } from "./mcp-duplicate";
@@ -10,7 +11,7 @@ import { unknownSetting } from "./unknown-setting";
 
 export type { Check, Finding } from "./types";
 
-export const CHECKS: Check[] = [invalidJson, hookMissingScript, mcpDuplicate, settingShadowed, pluginUnused, unknownSetting];
+export const CHECKS: Check[] = [invalidJson, hookMissingScript, mcpDuplicate, settingShadowed, pluginUnused, unknownSetting, deprecatedSetting];
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 

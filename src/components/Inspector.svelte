@@ -4,6 +4,7 @@
   import { href } from "../lib/router.svelte";
   import { effective, type Column } from "../lib/views/effective";
   import type { Item } from "../lib/scan/model";
+  import { ENV_NAMES, SETTINGS } from "../lib/schema/settings";
 
   let { item, onedit }: { item: Item; onedit: () => void } = $props();
 
@@ -27,6 +28,10 @@
       return [{ project: p, layer: row.winner, itemId: row.cells[row.winner]!.itemId }];
     });
   });
+  const meta = $derived(item.kind === "setting" && item.layer !== "desktop" && Object.hasOwn(SETTINGS, item.name) ? SETTINGS[item.name] : undefined);
+  const customEnv = $derived(
+    item.kind === "setting" && item.name === "env" && item.value && typeof item.value === "object" ? Object.keys(item.value).filter((k) => !ENV_NAMES.has(k)) : [],
+  );
   const findings = $derived(app.findings.filter((f) => f.itemId === item.id));
   const actions = $derived(availableActions(item));
   const editable = $derived(canEdit(item));
@@ -71,6 +76,7 @@
   <header>
     <h2>{item.name}</h2>
     <p class="meta">{LAYER[item.layer] ?? item.layer} · {item.kind}{#if item.disabled} · disabled{/if}</p>
+    {#if meta?.description}<p class="desc">{#if meta.deprecated}<b>Deprecated.</b> {/if}{meta.description}</p>{/if}
   </header>
 
   <dl>
@@ -83,6 +89,10 @@
     {#if item.project}
       <dt>Project</dt>
       <dd>{item.project}</dd>
+    {/if}
+    {#if customEnv.length}
+      <dt>Custom variables</dt>
+      <dd>{customEnv.join(", ")}</dd>
     {/if}
     {#if item.fromPlugin}
       <dt>Provided by</dt>
@@ -156,6 +166,9 @@
   .meta {
     margin: 0.1rem 0 0.75rem;
     color: var(--muted);
+  }
+  .desc {
+    margin: -0.4rem 0 0.75rem;
   }
   dl {
     display: grid;

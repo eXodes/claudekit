@@ -1,6 +1,8 @@
 /*
 !/.gitignore
 !/docs/
+!/schema/
+!/scripts/
 !/.github/
 !/src/
 !/tests/
