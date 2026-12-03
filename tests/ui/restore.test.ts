@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createApp, type App } from "../../src/lib/state.svelte";
 import { createMemoryHost } from "../support/memory-host";
 import { fakeDesktop } from "../support/fake-desktop";
@@ -78,4 +78,60 @@ it("a project added after baseline is baselined, so undo and restore-to-before l
   expect(host.files.get(OTHER_MD)).toBe("# other\n");
   expect(host.trashed).toEqual([]);
   expect(JSON.parse(host.files.get(`${DATA}/prefs.json`)!).projects).toEqual([APP, OTHER]);
+});
+
+const OTHER = "/Users/exo/other/app";
+const OTHER_MD = `${OTHER}/CLAUDE.md`;
+const CJ = `${H}/.claude.json`;
+const withOther = (extra: Record<string, string> = {}) => {
+  const files = homeFiles();
+  const cj = JSON.parse(files[CJ]);
+  cj.projects[OTHER] = { mcpServers: { srv: { command: "x" } } };
+  return createMemoryHost({ ...files, [CJ]: JSON.stringify(cj), [OTHER_MD]: "# other\n", [`${DATA}/prefs.json`]: JSON.stringify({ projects: [APP] }), ...extra });
+};
+
+it("keyed ~/.claude.json units of a newly tracked project are baselined, so undo removes nothing", async () => {
+  const host = withOther();
+  const a = createApp();
+  apps.push(a);
+  await a.boot(fakeDesktop(host).desktop);
+  await a.setTracking([APP, OTHER], true);
+
+  const log = await a.store.entries();
+  expect(log.some((e) => e.source === "drift")).toBe(false);
+  const keyed = log[0].files.find((f) => f.keyPath?.join(".") === `projects.${OTHER}.mcpServers`);
+  expect(keyed).toBeDefined();
+  const back = await a.planRestore(log[1].id, "all");
+  expect(back.changes).toEqual([]);
+  expect(back.skipped.map((s) => s.keyPath?.join("."))).toContain(`projects.${OTHER}.mcpServers`);
+  expect(JSON.parse(host.files.get(CJ)!).projects[OTHER].mcpServers.srv).toBeDefined();
+});
+
+it("boot with prefs listing an unseen project baselines it before drift", async () => {
+  const host = withOther();
+  const first = createApp();
+  apps.push(first);
+  await first.boot(fakeDesktop(host).desktop);
+  host.files.set(`${DATA}/prefs.json`, JSON.stringify({ projects: [APP, OTHER] }));
+
+  const second = createApp();
+  apps.push(second);
+  await second.boot(fakeDesktop(host).desktop);
+  const log = await second.store.entries();
+  expect(log[0]).toMatchObject({ source: "baseline", note: "Started tracking ~/other/app" });
+  expect(log.some((e) => e.source === "drift")).toBe(false);
+});
+
+it("a failing baseline skips drift for that round and reports the error", async () => {
+  const host = withOther();
+  const a = createApp();
+  apps.push(a);
+  await a.boot(fakeDesktop(host).desktop);
+  const count = (await a.store.entries()).length;
+  host.files.set(CLAUDE_MD, "# edited outside\n");
+  const spy = vi.spyOn(a.store, "put").mockRejectedValueOnce(new Error("disk full"));
+  await a.setTracking([APP, OTHER], true);
+  spy.mockRestore();
+  expect(a.unavailable["History baseline"]).toContain("disk full");
+  expect(await a.store.entries()).toHaveLength(count);
 });

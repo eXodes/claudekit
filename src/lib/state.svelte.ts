@@ -1,6 +1,6 @@
 import { runAction, disabledDesktopServers, type Action, type ActionResult } from "./actions";
 import { runChecks, type Finding } from "./checks";
-import { ensureBaseline, detectDrift, trackUnits } from "./history/drift";
+import { ensureBaseline, detectDrift, trackNewGroups } from "./history/drift";
 import { applyRestore, currentContent, planRestore, planUndo, type RestoreChange, type RestorePlan, type Scope } from "./history/restore";
 import { HistoryStore } from "./history/store";
 import { drawIcon } from "./icon";
@@ -146,16 +146,11 @@ export class App {
         this.ctx.store = this.store;
       }
       this.prefs = await loadPrefs(this.host, this.appData);
-      const onboarding = !this.prefs.projects.length;
-      if (onboarding) await this.onboard();
+      if (!this.prefs.projects.length) await this.onboard();
       const tracked = await listTracked(this.host, this.prefs.projects, this.prefs.includeDesktop);
       const based = await this.guard(
         "History baseline",
-        async () => {
-          // with existing history, newly chosen projects are not drift
-          if (!(await ensureBaseline(this.host, this.store, tracked)) && onboarding) await this.trackNew(tracked, []);
-          return true;
-        },
+        async () => (await ensureBaseline(this.host, this.store, tracked), await trackNewGroups(this.host, this.store, tracked), true),
         false,
       );
       const { maxAgeDays, maxEntries } = this.prefs.retention;
@@ -242,27 +237,15 @@ export class App {
     await this.boot(d);
   }
 
-  private async trackNew(now: Tracked[], before: Tracked[]) {
-    const had = new Set(before.map((t) => t.path));
-    const fresh = now.filter((t) => !had.has(t.path));
-    const groups = new Map<string, Tracked[]>();
-    for (const t of fresh) {
-      const label = t.layer === "desktop" ? "Claude Desktop" : t.project ? t.project.replace(this.host.home, "~") : "";
-      if (label) groups.set(label, [...(groups.get(label) ?? []), t]);
-    }
-    for (const [label, list] of groups) await trackUnits(this.host, this.store, list, `Started tracking ${label}`);
-  }
-
   // Changes what is tracked; anything newly tracked is baselined before drift detection can see it.
   setTracking(projects: string[], includeDesktop: boolean): Promise<void> {
     return this.exclusive(async () => {
-      const before = this.tracked;
       this.prefs.projects = projects;
       this.prefs.includeDesktop = includeDesktop;
       await this.guard("Saving preferences", () => savePrefs(this.host, this.appData, $state.snapshot(this.prefs)), undefined);
       const now = await listTracked(this.host, projects, includeDesktop);
-      await this.guard("History baseline", () => this.trackNew(now, before), undefined);
-      await this.guard("Change tracking", () => detectDrift(this.host, this.store, now), null);
+      const based = await this.guard("History baseline", async () => (await trackNewGroups(this.host, this.store, now), true), false);
+      if (based) await this.guard("Change tracking", () => detectDrift(this.host, this.store, now), null);
       await this.load();
     });
   }

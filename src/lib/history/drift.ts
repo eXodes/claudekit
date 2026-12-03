@@ -48,6 +48,37 @@ export async function trackUnits(host: Host, store: HistoryStore, tracked: Track
   return files.length ? store.append({ source: "baseline", files, note }) : null;
 }
 
+const ofProject = (k: string[], p: string) => k[0] === "projects" && k[1] === p;
+
+// A group is a project (its files plus its keyed units in ~/.claude.json) or Claude Desktop.
+export function trackingGroups(tracked: Tracked[]): { label: string; tracked: Tracked[] }[] {
+  const groups: { label: string; tracked: Tracked[] }[] = [];
+  for (const p of new Set(tracked.flatMap((t) => (t.project ? [t.project] : [])))) {
+    const list: Tracked[] = tracked.filter((t) => t.project === p);
+    for (const t of tracked) {
+      const keyPaths = t.keyPaths?.filter((k) => ofProject(k, p));
+      if (keyPaths?.length) list.push({ ...t, keyPaths });
+    }
+    groups.push({ label: p, tracked: list });
+  }
+  const desktop = tracked.filter((t) => t.layer === "desktop");
+  if (desktop.length) groups.push({ label: "Claude Desktop", tracked: desktop });
+  return groups;
+}
+
+// Baselines each group none of whose units are known yet, so newly tracked config is never reported as created later.
+export async function trackNewGroups(host: Host, store: HistoryStore, tracked: Tracked[]): Promise<Entry[]> {
+  const out: Entry[] = [];
+  for (const g of trackingGroups(tracked)) {
+    const known = g.tracked.some((t) => (t.keyPaths ?? [undefined]).some((k) => store.known(t.path, k) !== null));
+    if (known) continue;
+    const label = g.label.startsWith(`${host.home}/`) ? `~${g.label.slice(host.home.length)}` : g.label;
+    const e = await trackUnits(host, store, g.tracked, `Started tracking ${label}`);
+    if (e) out.push(e);
+  }
+  return out;
+}
+
 // units that listTracked no longer returns because the file is gone
 async function missingKnown(host: Host, store: HistoryStore, tracked: Tracked[]): Promise<FileChange[]> {
   const covered = new Set(tracked.flatMap((t) => (t.keyPaths ? t.keyPaths.map((k) => stateKey(t.path, k)) : [t.path])));
