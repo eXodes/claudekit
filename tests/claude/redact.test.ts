@@ -183,16 +183,41 @@ describe("fix round 1", () => {
     for (const bad of [null, true, {}, ["x"]]) expect(mergeProposal(real, { env: { K: bad } }).ok).toBe(false);
     expect(mergeProposal(real, { env: {} })).toEqual({ ok: true, value: { env: {} } });
   });
-  it("exempts env references", () => {
-    expect(redactText("--token $MY_TOKEN API_KEY=${K} --api-key ${K} k: $X ?token=$T")).toBe("--token $MY_TOKEN API_KEY=${K} --api-key ${K} k: $X ?token=$T");
-    expect(redactValue({ args: ["--token", "$MY_TOKEN"], env: { A: "${B}", C: "real" } })).toEqual({ args: ["--token", "$MY_TOKEN"], env: { A: "${B}", C: R } });
-    const real = { args: ["--token", "abc"] };
-    expect(mergeProposal(real, { args: ["--token", "$MY_TOKEN"] })).toEqual({ ok: true, value: { args: ["--token", "$MY_TOKEN"] } });
-    expect(mergeProposal({ env: { A: "real" } }, { env: { A: "${B}" } }).ok).toBe(true);
+  it("never exempts $ values on the redaction side", () => {
+    expect(redactValue({ env: { PW: "$Passw0rd", T: "${abcSECRET}" }, args: ["--token", "$hunter2"] })).toEqual({ env: { PW: R, T: R }, args: ["--token", R] });
+    expect(redactText("API_KEY=$a1b2c3d4e5f6 --token $x1")).toBe(`API_KEY=${R} --token ${R}`);
+  });
+  it("accepts only upper-case env refs at secret paths", () => {
+    expect(mergeProposal({ env: { A: "real" } }, { env: { A: "${MY_TOKEN}" } })).toEqual({ ok: true, value: { env: { A: "${MY_TOKEN}" } } });
+    expect(mergeProposal({ args: ["--token", "abc"] }, { args: ["--token", "$MY_TOKEN"] }).ok).toBe(true);
+    expect(mergeProposal({ env: { A: "real" } }, { env: { A: "$hunter2" } }).ok).toBe(false);
   });
   it("covers extra prefixes and raw-token userinfo", () => {
     for (const t of ["sk_live_abcdefgh1234", "rk_live_abcdefgh1234", "AIzaSyABCDEFGH12345"]) expect(redactText(`k ${t}`)).toBe(`k ${R}`);
     expect(redactText("https://abcdefghij0123456789@h/x")).toBe(`https://${R}@h/x`);
     expect(redactText("ssh://git@h/x https://short@h")).toBe("ssh://git@h/x https://short@h");
+  });
+});
+
+describe("fix round 2", () => {
+  it("redacts full credentials after a scheme", () => {
+    expect(redactText("Authorization: Token abc123SECRET")).toBe(`Authorization: Token ${R}`);
+    expect(redactText("Authorization: bearer abc")).toBe(`Authorization: bearer ${R}`);
+    expect(redactText("curl -H 'authorization: bearer abcdefghijkl'")).toBe(`curl -H 'authorization: bearer ${R}`);
+    expect(redactText("password: my secret phrase\nnext: ok")).toBe(`password: ${R}\nnext: ok`);
+    expect(redactText("password: a b, other: 1")).toBe(`password: ${R}, other: 1`);
+  });
+  it("handles unterminated quotes", () => {
+    expect(redactText('TOKEN="ab cd\nx=1')).toBe(`TOKEN=${R}\nx=1`);
+    expect(redactText("--token 'ab cd")).toBe(`--token ${R}`);
+    expect(redactText('{"apiKey": "ab cd')).toBe(`{"apiKey": ${R}`);
+  });
+  it("colon rule is linear", () => {
+    const t = Date.now();
+    redactText("a:".repeat(50000));
+    redactText('k:"'.repeat(30000));
+    redactText("key:" + " ".repeat(100000) + "x");
+    redactText('TOKEN="'.repeat(15000));
+    expect(Date.now() - t).toBeLessThan(200);
   });
 });
