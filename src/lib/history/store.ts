@@ -65,6 +65,15 @@ export class HistoryStore {
     return this.state[stateKey(path, keyPath)] ?? null;
   }
 
+  knownUnits(): { path: string; keyPath?: string[] }[] {
+    return Object.entries(this.state)
+      .filter(([, h]) => h)
+      .map(([k]) => {
+        const i = k.indexOf("#");
+        return i < 0 ? { path: k } : { path: k.slice(0, i), keyPath: k.slice(i + 1).split(".") };
+      });
+  }
+
   prune(opts: { maxAgeDays?: number; maxEntries?: number }): Promise<number> {
     return this.serial(() => this.pruneNow(opts));
   }

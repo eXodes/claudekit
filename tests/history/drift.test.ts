@@ -118,4 +118,28 @@ describe("detectDrift", () => {
     expect(e?.source).toBe("editor");
     expect(e?.note).toBe("cli");
   });
+
+  it("detects deletion of a previously known file no longer in tracked", async () => {
+    const { host, store, tracked } = await setup({ [S]: "{}" });
+    await ensureBaseline(host, store, tracked);
+    host.files.delete(S);
+    const e = await detectDrift(host, store, []);
+    expect(e?.files).toEqual([{ path: S, before: await sha256("{}"), after: null }]);
+    expect(await detectDrift(host, store, [])).toBeNull();
+  });
+
+  it("detects removal of an untracked keyed unit, skips invalid JSON, keeps dotted keys", async () => {
+    const key = ["projects", "/a/b.c", "mcpServers"];
+    const json = (v: unknown) => JSON.stringify(v);
+    const t: Tracked = { ...cj, keyPaths: [key, ["theme"]] };
+    const { host, store } = await setup({ [CJ]: json({ theme: "x", projects: { "/a/b.c": { mcpServers: { a: 1 } } } }) }, [t]);
+    await ensureBaseline(host, store, [t]);
+    expect(await detectDrift(host, store, [])).toBeNull();
+    host.files.set(CJ, '{"theme": ');
+    expect(await detectDrift(host, store, [])).toBeNull();
+    host.files.set(CJ, json({ projects: { "/a/b.c": { mcpServers: { a: 1 } } } }));
+    expect((await detectDrift(host, store, []))?.files.map((f) => [f.keyPath, f.after])).toEqual([[["theme"], null]]);
+    host.files.delete(CJ);
+    expect((await detectDrift(host, store, []))?.files.map((f) => f.after)).toEqual([null]);
+  });
 });
