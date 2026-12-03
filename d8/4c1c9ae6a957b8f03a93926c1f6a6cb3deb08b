@@ -1,0 +1,25 @@
+src/components/Editor.svelte
+  s_e3c75621eca225::t_3af5bee498af7d 90,101-102,105,140-141,143,145-146
+src/components/Tree.svelte
+  s_e3c75621eca225::t_c3fd6ff80f7d28 77,79-82
+  s_e3c75621eca225::t_2ad3ba37817c0b 34,56,60-61,63-65,69-73,75-76,78,83-88,91,93,96,98-99,105,110-114,124,127,135-136,140,144-145,148-149
+src/components/Inspector.svelte
+  s_e3c75621eca225::t_e8f743c5d42ae3 94,97,101,105,109,113,164,186,189
+  s_e3c75621eca225::t_95950459f8f0ef 8,79-83,87-92,123,129-130,145,163,165-166,170-171,175-177,179-180,183-185,187-188,190-192,195-197,203,205,211-212,217-229,233,237-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d84c1c9ae6a957b8f03a93926c1f6a6cb3deb08b",
+  "prompts": {},
+  "sessions": {
+    "s_e3c75621eca225": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c153c74e-1a24-45ee-b89d-11364249e2be",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Exo Des <9076458+eXodes@users.noreply.github.com>"
+    }
+  }
+}
