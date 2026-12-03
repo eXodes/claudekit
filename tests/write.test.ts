@@ -169,3 +169,13 @@ it("rename failure reports io, removes temp, records nothing", async () => {
   expect(host.files.has(`${P}.claudekit-tmp`)).toBe(false);
   expect(await ctx.store.entries()).toHaveLength(0);
 });
+
+it("record:false writes but returns the change instead of appending", async () => {
+  const r = await writeText(ctx, P, "{}", await sha256('{"a":1,"b":1}\n'), "restore", { record: false });
+  expect(r).toMatchObject({ ok: true, change: { path: P, before: await sha256('{"a":1,"b":1}\n'), after: await sha256("{}") } });
+  expect(host.files.get(P)).toBe("{}");
+  expect(await ctx.store.entries()).toHaveLength(0);
+  const k = await writeJsonKey(ctx, P, ["a"], 2, undefined, "restore", { record: false });
+  expect(k).toMatchObject({ ok: true, change: { path: P, keyPath: ["a"] } });
+  expect(await ctx.store.entries()).toHaveLength(0);
+});

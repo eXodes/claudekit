@@ -1,0 +1,182 @@
+import { describe, expect, it } from "vitest";
+import { applyRestore, planRestore } from "../../src/lib/history/restore";
+import { HistoryStore } from "../../src/lib/history/store";
+import { sha256 } from "../../src/lib/history/hash";
+import { writeJsonKey, writeText, type Ctx } from "../../src/lib/write";
+import { createMemoryHost } from "../support/memory-host";
+
+const A = "/Users/exo/a.md";
+const B = "/Users/exo/b.md";
+const C = "/Users/exo/c.md";
+const CJ = "/Users/exo/.claude.json";
+
+const setup = async (files: Record<string, string>) => {
+  const host = createMemoryHost(files);
+  const store = await HistoryStore.open(host, "/data");
+  const ctx: Ctx = { host, store };
+  const base = await store.append({
+    source: "baseline",
+    files: await Promise.all(Object.entries(files).map(async ([path, t]) => ({ path, before: null, after: await store.put(t) }))),
+  });
+  return { host, store, ctx, base };
+};
+const edit = async (ctx: Ctx, path: string, next: string) => {
+  const r = await writeText(ctx, path, next, ctx.host ? await hashOf(ctx, path) : null, "editor");
+  if (!r.ok) throw new Error(r.message);
+  return r.entry;
+};
+const hashOf = async (ctx: Ctx, path: string) => {
+  const t = await ctx.host.read(path);
+  return t === null ? null : sha256(t);
+};
+
+describe("restore", () => {
+  it("restores one file and records a restore entry", async () => {
+    const { host, ctx, store, base } = await setup({ [A]: "v1" });
+    await edit(ctx, A, "v2");
+    const plan = await planRestore(ctx, base.id, { path: A });
+    expect(plan.changes).toEqual([{ path: A, current: await sha256("v2"), target: await sha256("v1"), touchesSecret: false }]);
+    const r = await applyRestore(ctx, plan);
+    expect(r.ok).toBe(true);
+    expect(host.files.get(A)).toBe("v1");
+    const [top, ...rest] = await store.entries();
+    expect(top).toMatchObject({ source: "restore", files: [{ path: A, before: await sha256("v2"), after: await sha256("v1") }] });
+    expect(rest).toHaveLength(2);
+  });
+
+  it("restoring the restore brings back the newer content", async () => {
+    const { host, ctx, store, base } = await setup({ [A]: "v1" });
+    const e2 = await edit(ctx, A, "v2");
+    await applyRestore(ctx, await planRestore(ctx, base.id, { path: A }));
+    expect(host.files.get(A)).toBe("v1");
+    const restoreEntry = (await store.entries())[0];
+    await applyRestore(ctx, await planRestore(ctx, e2.id, { path: A }));
+    expect(host.files.get(A)).toBe("v2");
+    const undo = await planRestore(ctx, restoreEntry.id, "all");
+    expect(undo.changes).toEqual([{ path: A, current: await sha256("v2"), target: await sha256("v1"), touchesSecret: false }]);
+  });
+
+  it("restores every tracked unit as of an entry in one entry", async () => {
+    const { host, ctx, store, base } = await setup({ [A]: "a1", [B]: "b1", [C]: "c1" });
+    await edit(ctx, A, "a2");
+    await edit(ctx, B, "b2");
+    await edit(ctx, C, "c2");
+    await edit(ctx, A, "a3");
+    const plan = await planRestore(ctx, base.id, "all");
+    expect(plan.changes.map((c) => c.path).sort()).toEqual([A, B, C]);
+    const before = (await store.entries()).length;
+    expect((await applyRestore(ctx, plan)).ok).toBe(true);
+    expect([host.files.get(A), host.files.get(B), host.files.get(C)]).toEqual(["a1", "b1", "c1"]);
+    const entries = await store.entries();
+    expect(entries).toHaveLength(before + 1);
+    expect(entries[0].source).toBe("restore");
+    expect(entries[0].files.map((f) => f.path).sort()).toEqual([A, B, C]);
+  });
+
+  it("skips units already at the target", async () => {
+    const { ctx, base } = await setup({ [A]: "a1", [B]: "b1" });
+    await edit(ctx, A, "a2");
+    const plan = await planRestore(ctx, base.id, "all");
+    expect(plan.changes.map((c) => c.path)).toEqual([A]);
+  });
+
+  it("trashes a file that did not exist at that point", async () => {
+    const { host, ctx, store, base } = await setup({ [A]: "a1" });
+    const r = await writeText(ctx, B, "new", null, "editor");
+    expect(r.ok).toBe(true);
+    const plan = await planRestore(ctx, base.id, "all");
+    expect(plan.changes).toContainEqual({ path: B, current: await sha256("new"), target: null, touchesSecret: false });
+    expect((await applyRestore(ctx, plan)).ok).toBe(true);
+    expect(host.trashed).toContain(B);
+    expect(host.files.has(B)).toBe(false);
+    expect((await store.entries())[0].files).toEqual([{ path: B, before: await sha256("new"), after: null }]);
+  });
+
+  it("recreates a deleted file", async () => {
+    const { host, ctx, base } = await setup({ [A]: "a1" });
+    await host.trash(A);
+    const plan = await planRestore(ctx, base.id, { path: A });
+    expect(plan.changes[0]).toMatchObject({ current: null, target: await sha256("a1") });
+    await applyRestore(ctx, plan);
+    expect(host.files.get(A)).toBe("a1");
+  });
+
+  it("flags secret-bearing changes", async () => {
+    const S = "/Users/exo/.claude/settings.json";
+    const v1 = JSON.stringify({ mcpServers: { x: { env: { TOKEN: "old" } } } });
+    const { ctx, base } = await setup({ [S]: v1 });
+    await edit(ctx, S, JSON.stringify({ mcpServers: { x: { env: { TOKEN: "new" } } } }));
+    expect((await planRestore(ctx, base.id, { path: S })).changes[0].touchesSecret).toBe(true);
+  });
+
+  it("does not flag non-secret changes", async () => {
+    const S = "/Users/exo/.claude/settings.json";
+    const { ctx, base } = await setup({ [S]: JSON.stringify({ theme: "dark" }) });
+    await edit(ctx, S, JSON.stringify({ theme: "light" }));
+    expect((await planRestore(ctx, base.id, { path: S })).changes[0].touchesSecret).toBe(false);
+  });
+
+  it("restores a single key and records keyed content", async () => {
+    const { host, ctx, store } = await setup({ [CJ]: JSON.stringify({ theme: "dark", other: 1 }) + "\n" });
+    const k = await store.append({ source: "baseline", files: [{ path: CJ, keyPath: ["theme"], before: null, after: await store.put(JSON.stringify("dark", null, 2)) }] });
+    const w = await writeJsonKey(ctx, CJ, ["theme"], "light", "dark", "editor");
+    expect(w.ok).toBe(true);
+    const plan = await planRestore(ctx, k.id, { path: CJ, keyPath: ["theme"] });
+    expect(plan.changes).toEqual([{ path: CJ, keyPath: ["theme"], current: await sha256('"light"'), target: await sha256('"dark"'), touchesSecret: false }]);
+    expect((await applyRestore(ctx, plan)).ok).toBe(true);
+    expect(JSON.parse(host.files.get(CJ)!)).toEqual({ theme: "dark", other: 1 });
+    expect((await store.entries())[0].files).toEqual([{ path: CJ, keyPath: ["theme"], before: await sha256('"light"'), after: await sha256('"dark"') }]);
+  });
+
+  it("deletes a key whose target is absent", async () => {
+    const { host, ctx, store } = await setup({ [CJ]: JSON.stringify({ a: 1 }) });
+    const e = await store.append({ source: "drift", files: [{ path: CJ, keyPath: ["b"], before: null, after: null }] });
+    await writeJsonKey(ctx, CJ, ["b"], 2, undefined, "editor");
+    await store.append({ source: "drift", files: [{ path: CJ, keyPath: ["b"], before: null, after: await store.put("2") }] });
+    const plan = await planRestore(ctx, e.id, { path: CJ, keyPath: ["b"] });
+    expect(plan.changes[0].target).toBeNull();
+    await applyRestore(ctx, plan);
+    expect(JSON.parse(host.files.get(CJ)!)).toEqual({ a: 1 });
+  });
+
+  it("reports a failure but records the units already applied", async () => {
+    const { host, ctx, store, base } = await setup({ [A]: "a1", [B]: "b1" });
+    await edit(ctx, A, "a2");
+    await edit(ctx, B, "b2");
+    const plan = await planRestore(ctx, base.id, "all");
+    host.files.set(B, "changed behind our back");
+    const r = await applyRestore(ctx, plan);
+    expect(r).toMatchObject({ ok: false, reason: "conflict" });
+    if (!r.ok) expect(r.message).toContain(B);
+    expect(host.files.get(A)).toBe("a1");
+    const top = (await store.entries())[0];
+    expect(top.source).toBe("restore");
+    expect(top.files.map((f) => f.path)).toEqual([A]);
+  });
+
+  it("fails with nothing applied and no entry when the first write fails", async () => {
+    const { host, ctx, store, base } = await setup({ [A]: "a1" });
+    await edit(ctx, A, "a2");
+    const plan = await planRestore(ctx, base.id, "all");
+    host.files.set(A, "x");
+    const n = (await store.entries()).length;
+    expect((await applyRestore(ctx, plan)).ok).toBe(false);
+    expect(await store.entries()).toHaveLength(n);
+  });
+
+  it("throws for an unknown entry", async () => {
+    const { ctx } = await setup({ [A]: "a1" });
+    await expect(planRestore(ctx, "nope", "all")).rejects.toThrow(/entry/i);
+  });
+});
+
+it("conflicts when a keyed value changed since the plan", async () => {
+  const host = createMemoryHost({ [CJ]: JSON.stringify({ theme: "light" }) });
+  const store = await HistoryStore.open(host, "/data");
+  const ctx: Ctx = { host, store };
+  const e = await store.append({ source: "baseline", files: [{ path: CJ, keyPath: ["theme"], before: null, after: await store.put('"dark"') }] });
+  const plan = await planRestore(ctx, e.id, { path: CJ, keyPath: ["theme"] });
+  host.files.set(CJ, JSON.stringify({ theme: "blue" }));
+  expect(await applyRestore(ctx, plan)).toMatchObject({ ok: false, reason: "conflict" });
+  expect(JSON.parse(host.files.get(CJ)!)).toEqual({ theme: "blue" });
+});

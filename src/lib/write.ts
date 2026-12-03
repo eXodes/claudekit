@@ -1,6 +1,6 @@
 import { expandHome, type Host } from "./platform/host";
 import { sha256 } from "./history/hash";
-import type { Entry, HistoryStore, Source } from "./history/store";
+import type { Entry, FileChange, HistoryStore, Source } from "./history/store";
 import { detectFormat, getAt, parseJson, setAt, stringify, type Format } from "./json/keypath";
 
 export type Ctx = {
@@ -16,7 +16,9 @@ export type WriteResult =
       message: string;
       current?: string;
     };
-type Extra = { prompt?: string };
+type Extra = { prompt?: string; record?: false };
+export type Unrecorded = Fail | { ok: true; change: FileChange };
+type Result<E> = E extends { record: false } ? Unrecorded : WriteResult;
 type Fail = Extract<WriteResult, { ok: false }>;
 
 const fail = (reason: Fail["reason"], message: string, current?: string): Fail => ({
@@ -97,9 +99,11 @@ async function commit(
       await host.write(tmp, p.next);
       await host.rename(tmp, real);
       tmp = null;
+      const change: FileChange = { path, ...(keyPath ? { keyPath } : {}), before, after };
+      if (extra?.record === false) return { ok: true, change } as unknown as WriteResult;
       const entry = await store.append({
         source,
-        files: [{ path, ...(keyPath ? { keyPath } : {}), before, after }],
+        files: [change],
         ...(extra?.prompt !== undefined ? { prompt: extra.prompt } : {}),
       });
       return { ok: true, entry };
@@ -110,29 +114,29 @@ async function commit(
   }
 }
 
-export function writeText(
+export function writeText<E extends Extra | undefined = undefined>(
   ctx: Ctx,
   path: string,
   next: string,
   baseHash: string | null,
   source: Source,
-  extra?: Extra,
-): Promise<WriteResult> {
+  extra?: E,
+): Promise<Result<E>> {
   return commit(ctx, path, undefined, source, extra, async (current) => {
     const hash = current === null ? null : await sha256(current);
     return hash === baseHash ? { next } : fail("conflict", "File changed on disk", current ?? undefined);
-  });
+  }) as Promise<Result<E>>;
 }
 
-export function writeJsonKey(
+export function writeJsonKey<E extends Extra | undefined = undefined>(
   ctx: Ctx,
   path: string,
   keyPath: string[],
   next: unknown,
   baseValue: unknown,
   source: Source,
-  extra?: Extra,
-): Promise<WriteResult> {
+  extra?: E,
+): Promise<Result<E>> {
   return commit(ctx, path, keyPath, source, extra, (current) => {
     let root: unknown = {};
     let fmt: Format = { indent: "  ", trailingNewline: true };
@@ -154,5 +158,5 @@ export function writeJsonKey(
     if (stable(getAt(root, keyPath)) !== stable(baseValue))
       return fail("conflict", "Value changed on disk", current ?? undefined);
     return { next: stringify(setAt(root, keyPath, next), fmt) };
-  });
+  }) as Promise<Result<E>>;
 }
