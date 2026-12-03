@@ -3,14 +3,28 @@ import { sha256 } from "./history/hash";
 import type { Entry, HistoryStore, Source } from "./history/store";
 import { detectFormat, getAt, parseJson, setAt, stringify, type Format } from "./json/keypath";
 
-export type Ctx = { host: Host; store: HistoryStore; validate?: (path: string, text: string) => string | null };
+export type Ctx = {
+  host: Host;
+  store: HistoryStore;
+  validate?: (path: string, text: string) => string | null;
+};
 export type WriteResult =
   | { ok: true; entry: Entry }
-  | { ok: false; reason: "conflict" | "invalid" | "io"; message: string; current?: string };
+  | {
+      ok: false;
+      reason: "conflict" | "invalid" | "io";
+      message: string;
+      current?: string;
+    };
 type Extra = { prompt?: string };
 type Fail = Extract<WriteResult, { ok: false }>;
 
-const fail = (reason: Fail["reason"], message: string, current?: string): Fail => ({ ok: false, reason, message, current });
+const fail = (reason: Fail["reason"], message: string, current?: string): Fail => ({
+  ok: false,
+  reason,
+  message,
+  current,
+});
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const stable = (v: unknown): string =>
@@ -33,8 +47,21 @@ const validate = (ctx: Ctx, path: string, text: string): string | null => {
 async function realPath(host: Host, path: string): Promise<string> {
   try {
     return await host.realpath(path);
-  } catch {
+  } catch (e) {
+    if ((await host.stat(path))?.isLink) throw new Error(`Dangling symlink: ${msg(e)}`);
     return expandHome(host.home, path);
+  }
+}
+
+const locks = new Map<string, Promise<unknown>>();
+async function serialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const run = (locks.get(key) ?? Promise.resolve()).then(fn);
+  const tail = run.catch(() => {});
+  locks.set(key, tail);
+  try {
+    return await run;
+  } finally {
+    if (locks.get(key) === tail) locks.delete(key);
   }
 }
 
@@ -52,26 +79,34 @@ async function commit(
   let tmp: string | null = null;
   try {
     const real = await realPath(host, path);
-    const current = await host.read(real);
-    const p = await plan(current);
-    if ("ok" in p) return p;
-    const err = validate(ctx, path, p.next);
-    if (err !== null) return fail("invalid", err);
-    const before = current === null ? null : await store.put(current);
-    const after = await store.put(p.next);
-    tmp = `${real}.claudekit-tmp`;
-    await host.write(tmp, p.next);
-    await host.rename(tmp, real);
-    tmp = null;
-    const entry = await store.append({
-      source,
-      files: [{ path, ...(keyPath ? { keyPath } : {}), before, after }],
-      ...(extra?.prompt !== undefined ? { prompt: extra.prompt } : {}),
-    });
-    return { ok: true, entry };
+    return await serialized(real, () => run(real));
   } catch (e) {
-    if (tmp) await host.remove(tmp).catch(() => {});
     return fail("io", msg(e));
+  }
+
+  async function run(real: string): Promise<WriteResult> {
+    try {
+      const current = await host.read(real);
+      const p = await plan(current);
+      if ("ok" in p) return p;
+      const err = validate(ctx, path, p.next);
+      if (err !== null) return fail("invalid", err);
+      const before = current === null ? null : await store.put(current);
+      const after = await store.put(p.next);
+      tmp = `${real}.claudekit-tmp`;
+      await host.write(tmp, p.next);
+      await host.rename(tmp, real);
+      tmp = null;
+      const entry = await store.append({
+        source,
+        files: [{ path, ...(keyPath ? { keyPath } : {}), before, after }],
+        ...(extra?.prompt !== undefined ? { prompt: extra.prompt } : {}),
+      });
+      return { ok: true, entry };
+    } catch (e) {
+      if (tmp) await host.remove(tmp).catch(() => {});
+      return fail("io", msg(e));
+    }
   }
 }
 
@@ -107,7 +142,17 @@ export function writeJsonKey(
       root = p.value;
       fmt = detectFormat(current);
     }
-    if (stable(getAt(root, keyPath)) !== stable(baseValue)) return fail("conflict", "Value changed on disk", current ?? undefined);
+    let cur = root;
+    for (const k of keyPath.slice(0, -1)) {
+      if (cur === undefined) break;
+      if (cur === null || typeof cur !== "object" || Array.isArray(cur))
+        return fail("conflict", "Parent value changed on disk", current ?? undefined);
+      cur = (cur as Record<string, unknown>)[k];
+    }
+    if (cur !== undefined && (cur === null || typeof cur !== "object" || Array.isArray(cur)) && keyPath.length)
+      return fail("conflict", "Parent value changed on disk", current ?? undefined);
+    if (stable(getAt(root, keyPath)) !== stable(baseValue))
+      return fail("conflict", "Value changed on disk", current ?? undefined);
     return { next: stringify(setAt(root, keyPath, next), fmt) };
   });
 }

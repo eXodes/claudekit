@@ -16,19 +16,29 @@ beforeEach(() => setup({ [P]: '{"a":1,"b":1}\n' }));
 
 it("stale baseHash conflicts and leaves the file", async () => {
   const r = await writeText(ctx, P, "{}", await sha256("old"), "editor");
-  expect(r).toMatchObject({ ok: false, reason: "conflict", current: '{"a":1,"b":1}\n' });
+  expect(r).toMatchObject({
+    ok: false,
+    reason: "conflict",
+    current: '{"a":1,"b":1}\n',
+  });
   expect(host.files.get(P)).toBe('{"a":1,"b":1}\n');
   expect(await ctx.store.entries()).toHaveLength(0);
 });
 
 it("creates a missing file with null baseHash", async () => {
   const r = await writeText(ctx, "~/new.md", "hi", null, "editor");
-  expect(r).toMatchObject({ ok: true, entry: { files: [{ path: "~/new.md", before: null }] } });
+  expect(r).toMatchObject({
+    ok: true,
+    entry: { files: [{ path: "~/new.md", before: null }] },
+  });
   expect(host.files.get("/Users/exo/new.md")).toBe("hi");
 });
 
 it("null baseHash on an existing file conflicts", async () => {
-  expect(await writeText(ctx, P, "{}", null, "editor")).toMatchObject({ ok: false, reason: "conflict" });
+  expect(await writeText(ctx, P, "{}", null, "editor")).toMatchObject({
+    ok: false,
+    reason: "conflict",
+  });
 });
 
 it("invalid JSON is rejected without writing or recording", async () => {
@@ -41,7 +51,11 @@ it("invalid JSON is rejected without writing or recording", async () => {
 it("ctx.validate runs after built-in validation", async () => {
   ctx.validate = (_p, t) => (t.includes("bad") ? "bad content" : null);
   const r = await writeText(ctx, "/x/a.md", "bad", null, "editor");
-  expect(r).toMatchObject({ ok: false, reason: "invalid", message: "bad content" });
+  expect(r).toMatchObject({
+    ok: false,
+    reason: "invalid",
+    message: "bad content",
+  });
   expect(host.files.has("/x/a.md")).toBe(false);
 });
 
@@ -54,13 +68,19 @@ it("writeJsonKey merges with concurrent edits to other keys", async () => {
 
 it("writeJsonKey conflicts when the target key changed", async () => {
   host.files.set(P, '{"a":9,"b":1}\n');
-  expect(await writeJsonKey(ctx, P, ["a"], 5, 1, "editor")).toMatchObject({ ok: false, reason: "conflict" });
+  expect(await writeJsonKey(ctx, P, ["a"], 5, 1, "editor")).toMatchObject({
+    ok: false,
+    reason: "conflict",
+  });
   expect(JSON.parse(host.files.get(P)!).a).toBe(9);
 });
 
 it("writeJsonKey on invalid current JSON is invalid", async () => {
   host.files.set(P, "{oops");
-  expect(await writeJsonKey(ctx, P, ["a"], 5, 1, "editor")).toMatchObject({ ok: false, reason: "invalid" });
+  expect(await writeJsonKey(ctx, P, ["a"], 5, 1, "editor")).toMatchObject({
+    ok: false,
+    reason: "invalid",
+  });
   expect(host.files.get(P)).toBe("{oops");
 });
 
@@ -70,21 +90,71 @@ it("writeJsonKey creates a missing file from {}", async () => {
   expect(host.files.get("/n/s.json")).toBe('{\n  "a": {\n    "b": 1\n  }\n}\n');
 });
 
-it("writes through a symlink without replacing it", async () => {
-  await setup({ "/Users/exo/dotfiles/claude/settings.json": '{"a":1}\n' }, { [P]: "/Users/exo/dotfiles/claude/settings.json" });
-  const r = await writeJsonKey(ctx, P, ["a"], 2, 1, "editor");
-  expect(r.ok).toBe(true);
-  expect(await host.realpath(P)).toBe("/Users/exo/dotfiles/claude/settings.json");
-  expect(JSON.parse(host.files.get("/Users/exo/dotfiles/claude/settings.json")!)).toEqual({ a: 2 });
-  expect([...host.files.keys()].some((k) => k.endsWith(".claudekit-tmp"))).toBe(false);
+it("writes through a symlink via the real path only", async () => {
+  const real = "/Users/exo/dotfiles/claude/settings.json";
+  await setup({ [real]: '{"a":1}\n' }, { [P]: real });
+  const writes: string[] = [];
+  const renames: [string, string][] = [];
+  const w = host.write,
+    r = host.rename;
+  host.write = (p, d) => (writes.push(p), w(p, d));
+  host.rename = (a, b) => (renames.push([a, b]), r(a, b));
+  const res = await writeJsonKey(ctx, P, ["a"], 2, 1, "editor");
+  expect(res.ok).toBe(true);
+  expect(renames).toEqual([[`${real}.claudekit-tmp`, real]]);
+  expect(writes.filter((p) => !p.startsWith("/app/"))).toEqual([`${real}.claudekit-tmp`]);
+  expect(JSON.parse(host.files.get(real)!)).toEqual({ a: 2 });
+});
+
+it("dangling symlink fails with io and writes nothing", async () => {
+  host.realpath = async () => {
+    throw new Error("ENOENT");
+  };
+  host.stat = async () => ({ size: 0, mtimeMs: 0, isDir: false, isLink: true });
+  const before = new Map(host.files);
+  expect(await writeText(ctx, P, "{}", null, "editor")).toMatchObject({
+    ok: false,
+    reason: "io",
+  });
+  expect(host.files).toEqual(before);
+});
+
+it("non-object ancestor changed outside conflicts", async () => {
+  host.files.set(P, '{"a":"str"}\n');
+  expect(await writeJsonKey(ctx, P, ["a", "x"], 1, undefined, "editor")).toMatchObject({
+    ok: false,
+    reason: "conflict",
+  });
+  host.files.set(P, '{"a":[1]}\n');
+  expect(await writeJsonKey(ctx, P, ["a", "x"], 1, undefined, "editor")).toMatchObject({
+    ok: false,
+    reason: "conflict",
+  });
+  expect(host.files.get(P)).toBe('{"a":[1]}\n');
+});
+
+it("concurrent writes to different keys of one file both land", async () => {
+  const [x, y] = await Promise.all([
+    writeJsonKey(ctx, P, ["a"], 5, 1, "editor"),
+    writeJsonKey(ctx, P, ["b"], 6, 1, "editor"),
+  ]);
+  expect([x.ok, y.ok]).toEqual([true, true]);
+  expect(JSON.parse(host.files.get(P)!)).toEqual({ a: 5, b: 6 });
 });
 
 it("success records hashes, source, path and keyPath", async () => {
   const before = '{"a":1,"b":1}\n';
-  const r = await writeJsonKey(ctx, P, ["a"], 5, 1, "preferences", { prompt: "p" });
+  const r = await writeJsonKey(ctx, P, ["a"], 5, 1, "preferences", {
+    prompt: "p",
+  });
   if (!r.ok) throw new Error(r.message);
   expect(r.entry).toMatchObject({ source: "preferences", prompt: "p" });
-  expect(r.entry.files[0]).toEqual({ path: P, keyPath: ["a"], before: await sha256(before), after: await sha256(host.files.get(P)!) });
+  expect(r.entry.files[0]).toEqual({
+    path: P,
+    keyPath: ["a"],
+    before: await sha256(before),
+    after: await sha256(host.files.get(P)!),
+  });
   expect(await ctx.store.get(r.entry.files[0].before!)).toBe(before);
   expect(await ctx.store.entries()).toHaveLength(1);
 });
