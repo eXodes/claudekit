@@ -313,3 +313,44 @@ describe("CRLF frontmatter", () => {
     expect(onPropose).not.toHaveBeenCalled();
   });
 });
+
+describe("lone CR line endings", () => {
+  const cases = [
+    "---\nname: a\nenv:\r  DB: hunter2\n---\nbody\n",
+    "---\r\nname: a\r\nenv:\r  DB: hunter2\r\n---\r\nbody\r\n",
+    "---\rname: a\renv:\r  DB: hunter2\r---\rbody\r",
+    "# notes\rDB: hunter2\n",
+  ];
+  const F = "/Users/exo/.claude/agents";
+  const agents = cases.map((_, n) => item({ id: `r${n}`, kind: "agent", name: `r${n}`, file: `${F}/r${n}.md`, value: { frontmatter: {}, body: "" } }));
+  const onPropose = vi.fn<(p: Proposal) => void>();
+  const tools = makeTools(() => ({ items: agents, findings: [], read: async (p: string) => cases[Number(/r(\d)\.md$/.exec(p)?.[1])] ?? null }), onPropose, []);
+  const tool = (n: string) => tools.find((x) => x.name === n) as SampleTool;
+
+  it("sends nothing from the file and refuses proposals", async () => {
+    for (const a of agents) {
+      const out = (await tool("read_item").execute({ item_id: a.id })) as Record<string, unknown>;
+      expect(JSON.stringify(out), a.id).not.toContain("hunter2");
+      expect(out, a.id).toMatchObject({ editable: false, error: "unsupported line endings" });
+      expect(out.text ?? out.frontmatter ?? out.body, a.id).toBeUndefined();
+      const r = (await tool("propose_change").execute({ item_id: a.id, new_value: "---\nname: a\n---\nnew\n", reason: "" })) as { ok: boolean; error: string };
+      expect(r, a.id).toEqual({ ok: false, error: "This file has unusual line endings. Edit it in the editor." });
+    }
+    const list = (await tool("list_items").execute({})) as { items: Record<string, unknown>[] };
+    expect(JSON.stringify(list)).not.toContain("hunter2");
+    for (const i of list.items) expect(i).toMatchObject({ editable: false, error: "unsupported line endings" });
+    expect(list.items.every((i) => !("preview" in i))).toBe(true);
+    expect(onPropose).not.toHaveBeenCalled();
+  });
+});
+
+describe("explicit-key and colon flow items", () => {
+  it("hides the key whole and marks the file secret", () => {
+    for (const v of ["[x, ? DB : hunter2]", "[?DB]", "[x, a:\tb]", "[x, a:]", "[x, my DB: hunter2]"]) {
+      const tv = textView(`---\ntools: ${v}\n---\nb\n`);
+      expect(tv, v).toMatchObject({ secret: true, frontmatter: { tools: PH } });
+      expect(JSON.stringify(tv), v).not.toContain("hunter2");
+    }
+    expect(textView('---\ntools: [Read, "Bash(git:*)", a:b]\n---\nb\n')).toMatchObject({ secret: false });
+  });
+});

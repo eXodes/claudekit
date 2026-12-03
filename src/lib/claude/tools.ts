@@ -87,7 +87,7 @@ const isText = (i: Item) => !i.keyPath;
 const unparsed = (i: Item) => !!i.error || (i.file.endsWith(".json") && !i.keyPath);
 const errorKind = (i: Item) => i.error?.split(":")[0];
 
-type TextView = { ok: false } | { ok: true; secret: false; comments: boolean; text: string } | { ok: true; secret: true; frontmatter: unknown; body: string };
+type TextView = { ok: false; error: string } | { ok: true; secret: false; comments: boolean; text: string } | { ok: true; secret: true; frontmatter: unknown; body: string };
 
 const fmEnd = (lines: string[]) => (lines[0]?.replace(/^\uFEFF/, "").trimEnd() === "---" ? lines.findIndex((l, i) => i > 0 && l.trimEnd() === "---") : -1);
 const isComment = (l: string) => l.trim().startsWith("#");
@@ -95,15 +95,17 @@ const isComment = (l: string) => l.trim().startsWith("#");
 // A flow list of plain scalars parses cleanly; maps, nested lists and `key: value` items do not.
 const plainFlowList = (v: string) => {
   const inner = v.slice(1, -1);
-  return v.endsWith("]") && !/[{[\]]/.test(inner) && !inner.split(",").some((x) => /^["']?[^\s,:]+\s*:\s/.test(x.trim()));
+  return v.endsWith("]") && !/[{[\]]/.test(inner) && !inner.split(",").some((x) => x.trim().startsWith("?") || /:(\s|$)/.test(x.trim()));
 };
 
 // Frontmatter can hold env or headers under names that line redaction misses, and the parser flattens nested
 // maps and flow maps into strings. Those keys are hidden whole and the file is shown only structured.
 // Frontmatter comments are never sent.
 export function textView(text: string, extra: string[] = []): TextView {
+  // A lone CR is a line break to YAML but not to the line scanning here.
+  if (/\r(?!\n)/.test(text)) return { ok: false, error: "unsupported line endings" };
   const fm = parseFrontmatter(text);
-  if (!fm.ok) return { ok: false };
+  if (!fm.ok) return { ok: false, error: "invalid frontmatter" };
   const nested = new Set<string>();
   let secretComment = false;
   let comments = false;
@@ -201,6 +203,10 @@ export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) =>
             continue;
           }
           const tv = isText(i) ? await textOf(i) : undefined;
+          if (tv && !tv.ok) {
+            items.push({ ...summary(i, tv), error: tv.error });
+            continue;
+          }
           const v = isText(i) ? (tv ? shown(tv) : null) : red(i.value, i.keyPath ?? [], extra);
           items.push({ ...summary(i, tv), preview: clip(JSON.stringify(v) ?? "", 120) });
         }
@@ -222,7 +228,7 @@ export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) =>
           const tv = await textOf(i);
           const base = { ...summary(i, tv), ...extras };
           if (!tv) return base;
-          if (!tv.ok) return { ...base, note: "The frontmatter could not be parsed, so its content is not shown." };
+          if (!tv.ok) return { ...base, error: tv.error, note: "This file could not be read safely, so its content is not shown." };
           return tv.secret ? { ...base, frontmatter: tv.frontmatter, body: clip(tv.body, MAX_TEXT) } : { ...base, text: clip(tv.text, MAX_TEXT) };
         }
         const base = { ...summary(i), ...extras };
@@ -259,7 +265,7 @@ export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) =>
         if (!r.ok) return no(r.message);
         if (text) {
           const fm = textView(r.value as string, extra);
-          if (!fm.ok) return no("The frontmatter could not be parsed. Edit this file in the editor.");
+          if (!fm.ok) return no(fm.error === "unsupported line endings" ? "This file has unusual line endings. Edit it in the editor." : "The frontmatter could not be parsed. Edit this file in the editor.");
           if (fm.secret) return no("This file has secrets in its frontmatter. Edit this file in the editor.");
           if (fm.comments) return no("This file has comments in its frontmatter. Edit it in the editor.");
         }
