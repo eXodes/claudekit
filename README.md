@@ -73,8 +73,8 @@ Build, then publish `dist/index.html` as an artifact with the `desktop` and `sam
 
 ## Docs
 
-- [Design spec](docs/superpowers/specs/2026-12-03-claude-config-app-design.md)
-- [Implementation plan](docs/superpowers/plans/2026-12-03-claudekit.md)
+- [Design specs](docs/superpowers/specs/): one file per feature, named `YYYY-MM-DD-<topic>-design.md`
+- [Implementation plans](docs/superpowers/plans/): step-by-step build plans, named `YYYY-MM-DD-<topic>.md`
 - [Claude config reference](docs/claude-config-reference.md)
 
 ## Known limitations
