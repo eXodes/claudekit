@@ -1,0 +1,21 @@
+.gitignore
+  s_f07a2f92ae0724::t_b8a5218df33ad6 6
+CLAUDE.md
+  s_f07a2f92ae0724::t_04c998f7a64fd5 1-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2f3dbb4a856da38813327ee2dc76aef069fff307",
+  "prompts": {},
+  "sessions": {
+    "s_f07a2f92ae0724": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4dd56294-de35-4b38-bfc7-ef826d39c025",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Exo Des <9076458+eXodes@users.noreply.github.com>"
+    }
+  }
+}
