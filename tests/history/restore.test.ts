@@ -14,7 +14,7 @@ const CJ = "/Users/exo/.claude.json";
 const setup = async (files: Record<string, string>) => {
   const host = createMemoryHost(files);
   const store = await HistoryStore.open(host, "/data");
-  const ctx: Ctx = { host, store, keyedUnits: (p) => (p === CJ ? [["theme"], ["b"]] : undefined) };
+  const ctx: Ctx = { host, store, keyedUnits: (p) => (p === CJ ? [["theme"], ["b"], ["mcpServers"]] : undefined) };
   const base = await store.append({
     source: "baseline",
     files: await Promise.all(Object.entries(files).map(async ([path, t]) => ({ path, before: null, after: await store.put(t) }))),
@@ -381,5 +381,63 @@ describe("after prune", () => {
     expect(host.files.get(S)).toBe('{"a":2}');
     expect(host.files.get(MD)).toBe("rules\n");
     expect(host.trashed).toEqual([]);
+  });
+});
+
+describe("units no longer tracked", () => {
+  it("skips files outside the tracked scope instead of restoring or trashing them", async () => {
+    const { host, ctx, base } = await setup({ [A]: "a1", [B]: "b1" });
+    await edit(ctx, A, "a2");
+    await edit(ctx, B, "b2");
+    await writeText(ctx, C, "new", null, "editor");
+    ctx.tracks = (p) => p === A;
+    const plan = await planRestore(ctx, base.id, "all");
+    expect(plan.changes.map((c) => c.path)).toEqual([A]);
+    expect(plan.skipped.map((x) => [x.path, x.reason]).sort()).toEqual([[B, "no longer tracked"], [C, "no longer tracked"]]);
+    expect((await applyRestore(ctx, plan)).ok).toBe(true);
+    expect([host.files.get(A), host.files.get(B), host.files.get(C)]).toEqual(["a1", "b2", "new"]);
+    expect(host.trashed).toEqual([]);
+  });
+
+  it("skips keyed units whose key path is no longer tracked", async () => {
+    const { host, ctx, store } = await setup({ [CJ]: JSON.stringify({ theme: "dark", b: 1 }) });
+    const k = await store.append({
+      source: "baseline",
+      files: [
+        { path: CJ, keyPath: ["theme"], before: null, after: await store.put('"dark"') },
+        { path: CJ, keyPath: ["b"], before: null, after: await store.put("1") },
+      ],
+    });
+    await writeJsonKey(ctx, CJ, ["theme"], "light", "dark", "editor");
+    await writeJsonKey(ctx, CJ, ["b"], 2, 1, "editor");
+    ctx.keyedUnits = () => [["theme"]];
+    const plan = await planRestore(ctx, k.id, "all");
+    expect(plan.changes.map((c) => c.keyPath)).toEqual([["theme"]]);
+    expect(plan.skipped).toEqual([{ path: CJ, keyPath: ["b"], reason: "no longer tracked" }]);
+    await applyRestore(ctx, plan);
+    expect(JSON.parse(host.files.get(CJ)!)).toEqual({ theme: "dark", b: 2 });
+  });
+
+  it("refuses to apply a keyed change once its file is no longer keyed, storing no whole-file blob", async () => {
+    const { host, ctx, store } = await setup({ [CJ]: JSON.stringify({ theme: "dark" }) });
+    const e = await store.append({ source: "baseline", files: [{ path: CJ, keyPath: ["theme"], before: null, after: await store.put('"dark"') }] });
+    await writeJsonKey(ctx, CJ, ["theme"], "light", "dark", "editor");
+    const plan = await planRestore(ctx, e.id, { path: CJ, keyPath: ["theme"] });
+    expect(plan.changes).toHaveLength(1);
+    ctx.keyedUnits = () => undefined;
+    const blobs = [...host.files.keys()].filter((k) => k.includes("/blobs/")).length;
+    expect(await applyRestore(ctx, plan)).toMatchObject({ ok: false, reason: "invalid" });
+    expect(JSON.parse(host.files.get(CJ)!)).toEqual({ theme: "light" });
+    expect([...host.files.keys()].filter((k) => k.includes("/blobs/"))).toHaveLength(blobs);
+  });
+});
+
+describe("undo of an entry with later changes", () => {
+  it("flags that later changes are reverted too", async () => {
+    const { ctx } = await setup({ [A]: "one\n", [B]: "b\n" });
+    const e1 = await edit(ctx, A, "two\n");
+    expect((await planUndo(ctx, e1.id)).later).toBe(false);
+    await edit(ctx, A, "three\n");
+    expect((await planUndo(ctx, e1.id)).later).toBe(true);
   });
 });

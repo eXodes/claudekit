@@ -9,6 +9,7 @@ export type Ctx = {
   store: HistoryStore;
   validate?: (path: string, text: string) => string | null;
   keyedUnits?: (path: string) => string[][] | undefined;
+  tracks?: (path: string) => boolean;
 };
 export type WriteResult =
   | { ok: true; entry: Entry }

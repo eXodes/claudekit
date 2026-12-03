@@ -6,8 +6,8 @@ import { unitContent } from "./unit";
 import { stateKey, type Entry, type FileChange } from "./store";
 
 export type RestoreChange = { path: string; keyPath?: string[]; current: string | null; target: string | null; touchesSecret: boolean };
-export type Skipped = { path: string; keyPath?: string[]; reason: "not tracked then" };
-export type RestorePlan = { changes: RestoreChange[]; skipped: Skipped[] };
+export type Skipped = { path: string; keyPath?: string[]; reason: "not tracked then" | "no longer tracked" };
+export type RestorePlan = { changes: RestoreChange[]; skipped: Skipped[]; later?: boolean };
 export type Scope = { path?: string; keyPath?: string[] } | "all";
 type Unit = { path: string; keyPath?: string[] };
 
@@ -44,6 +44,10 @@ export async function currentContent(ctx: Ctx, u: Unit): Promise<string | null> 
   return p.ok ? unitContent(p.value, u.keyPath) : null;
 }
 
+const sameKey = (a: string[], b: string[]) => a.length === b.length && a.every((k, i) => k === b[i]);
+const stillTracked = (ctx: Ctx, u: Unit) =>
+  (ctx.tracks?.(u.path) ?? true) && (u.keyPath ? !!ctx.keyedUnits?.(u.path)?.some((k) => sameKey(k, u.keyPath!)) : !ctx.keyedUnits?.(u.path));
+
 const hashOrNull = (t: string | null) => (t === null ? null : sha256(t));
 
 const unitOf = (f: FileChange): Unit => ({ path: f.path, ...(f.keyPath ? { keyPath: f.keyPath } : {}) });
@@ -70,6 +74,10 @@ async function planAt(ctx: Ctx, all: Entry[], pos: number, want: (u: Unit) => bo
     }
     const current = await hashOrNull(content);
     if (current === target) continue;
+    if (!stillTracked(ctx, u)) {
+      skipped.push({ ...u, reason: "no longer tracked" });
+      continue;
+    }
     const targetContent = target === null ? null : await ctx.store.get(target);
     changes.push({ ...u, current, target, touchesSecret: touchesSecret(u, content, targetContent) });
   }
@@ -94,8 +102,9 @@ export async function planRestore(ctx: Ctx, entryId: string, scope: Scope): Prom
 // Reverts one entry's units to their state as of the previous log entry.
 export async function planUndo(ctx: Ctx, entryId: string): Promise<RestorePlan> {
   const { all, idx } = await locate(ctx, entryId);
-  const units = new Set(all[idx].files.map((f) => stateKey(f.path, f.keyPath)));
-  return planAt(ctx, all, idx - 1, (u) => units.has(stateKey(u.path, u.keyPath)));
+  const after = new Map(all[idx].files.map((f) => [stateKey(f.path, f.keyPath), f.after]));
+  const plan = await planAt(ctx, all, idx - 1, (u) => after.has(stateKey(u.path, u.keyPath)));
+  return { ...plan, later: plan.changes.some((c) => c.current !== after.get(stateKey(c.path, c.keyPath))) };
 }
 
 export async function applyRestore(ctx: Ctx, plan: RestorePlan): Promise<WriteResult> {
@@ -120,6 +129,7 @@ export async function applyRestore(ctx: Ctx, plan: RestorePlan): Promise<WriteRe
 }
 
 async function applyOne(ctx: Ctx, c: RestoreChange): Promise<Unrecorded> {
+  if (!stillTracked(ctx, c)) return { ok: false, reason: "invalid", message: "No longer tracked" };
   const text = c.target === null ? null : await ctx.store.get(c.target);
   const extra = { record: false } as const;
   if (!c.keyPath) {

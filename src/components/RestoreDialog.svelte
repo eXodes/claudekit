@@ -73,6 +73,7 @@
   {/if}
   {#if plan?.changes.length}
     {#if secret}<p class="warn">This restores an older secret. It may have been rotated.</p>{/if}
+    {#if undo && plan.later}<p class="warn">Later changes to these files are also reverted.</p>{/if}
     {#each shown as s}
       <div class="change">
         <p class="label"><code>{fileLabel(s.change, app.host.home)}</code> <span class="muted">{what(s.change)}</span></p>
@@ -80,12 +81,15 @@
       </div>
     {/each}
   {/if}
-  {#if plan?.skipped.length}
-    <div class="skipped">
-      <p class="muted">Not tracked at that time (left as is)</p>
-      <ul>{#each plan.skipped as x}<li><code>{fileLabel(x, app.host.home)}</code></li>{/each}</ul>
-    </div>
-  {/if}
+  {#each [["not tracked then", "Not tracked at that time (left as is)"], ["no longer tracked", "No longer tracked (left as is)"]] as [reason, label]}
+    {@const xs = plan?.skipped.filter((x) => x.reason === reason) ?? []}
+    {#if xs.length}
+      <div class="skipped">
+        <p class="muted">{label}</p>
+        <ul>{#each xs as x}<li><code>{fileLabel(x, app.host.home)}</code></li>{/each}</ul>
+      </div>
+    {/if}
+  {/each}
   {#if failure}<p class="err" role="alert">{failure}</p>{/if}
   <div class="row">
     {#if plan?.changes.length && !loadError}

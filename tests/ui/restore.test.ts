@@ -135,3 +135,18 @@ it("a failing baseline skips drift for that round and reports the error", async 
   expect(a.unavailable["History baseline"]).toContain("disk full");
   expect(await a.store.entries()).toHaveLength(count);
 });
+
+it("after a project is untracked, restoring everything leaves its files alone", async () => {
+  const host = withOther();
+  const a = createApp();
+  apps.push(a);
+  await a.boot(fakeDesktop(host).desktop);
+  await a.setTracking([APP, OTHER], true);
+  const point = (await a.store.entries())[0];
+  await a.saveText(OTHER_MD, "# edited\n", await sha256("# other\n"));
+  await a.setTracking([APP], true);
+  const plan = await a.planRestore(point.id, "all");
+  expect(plan.changes).toEqual([]);
+  expect(plan.skipped).toContainEqual({ path: OTHER_MD, reason: "no longer tracked" });
+  expect(host.files.get(OTHER_MD)).toBe("# edited\n");
+});

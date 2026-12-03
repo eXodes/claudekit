@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listTracked } from "../../src/lib/scan/tracked";
+import { claudeJsonKeyPaths, listTracked, trackedScope } from "../../src/lib/scan/tracked";
 import { createMemoryHost } from "../support/memory-host";
 import { APP, GONE, homeFiles } from "../fixtures/home";
 
@@ -81,5 +81,16 @@ describe("listTracked", () => {
 
   it("returns nothing for an empty home", async () => {
     expect(await run({}, [], true)).toEqual([]);
+  });
+});
+
+describe("trackedScope", () => {
+  it("covers global, managed, project and (optionally) Desktop locations, and keys ~/.claude.json", () => {
+    const s = trackedScope("/Users/exo", ["/work/app"], false);
+    for (const p of ["/Users/exo/.claude.json", "/Users/exo/.claude/CLAUDE.md", "/work/app/CLAUDE.md", "/work/app/.claude/settings.json"]) expect(s.tracks(p), p).toBe(true);
+    for (const p of ["/work/other/CLAUDE.md", "/work/app2/CLAUDE.md", "/Users/exo/Library/Application Support/Claude/claude_desktop_config.json"]) expect(s.tracks(p), p).toBe(false);
+    expect(s.keyedUnits("/Users/exo/.claude.json")).toEqual(claudeJsonKeyPaths(["/work/app"]));
+    expect(s.keyedUnits("/Users/exo/Library/Application Support/Claude/claude_desktop_config.json")).toBeUndefined();
+    expect(trackedScope("/Users/exo", [], true).keyedUnits("/Users/exo/Library/Application Support/Claude/claude_desktop_config.json")).toEqual([["mcpServers"]]);
   });
 });

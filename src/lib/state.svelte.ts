@@ -11,7 +11,7 @@ import { DEFAULT_PREFS, loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { parseFrontmatter } from "./scan/frontmatter";
 import { buildModel, type Item } from "./scan/model";
 import { suggestProjects } from "./scan/projects";
-import { listTracked, type Tracked } from "./scan/tracked";
+import { listTracked, trackedScope, type Tracked } from "./scan/tracked";
 import { writeJsonKey, writeText, type Ctx, type WriteResult } from "./write";
 
 export const WINDOW_OPTIONS: ClaudeDesktop.WindowOptions = Object.freeze({
@@ -77,8 +77,13 @@ export class App {
     host: undefined as unknown as Host,
     store: undefined as unknown as HistoryStore,
     validate: validateText,
-    keyedUnits: (p) => this.tracked.find((t) => t.path === p)?.keyPaths,
+    keyedUnits: (p) => this.scope().keyedUnits(p),
+    tracks: (p) => this.scope().tracks(p),
   };
+
+  private scope() {
+    return trackedScope(this.host.home, this.prefs.projects, this.prefs.includeDesktop);
+  }
 
   private note(feature: string, e: unknown) {
     this.unavailable[feature] = msg(e);

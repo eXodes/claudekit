@@ -38,6 +38,17 @@ export const claudeJsonKeyPaths = (projects: string[]): string[][] => [
   ...projects.flatMap((p) => PROJECT_KEYS.map((k) => ["projects", p, k])),
 ];
 
+// Where tracked config can live, including files that are currently missing.
+export function trackedScope(home: string, projects: string[], includeDesktop: boolean) {
+  const p = paths(home);
+  const roots = [p.claudeDir, MANAGED_DIR, ...projects, ...(includeDesktop ? [p.desktopConfig.slice(0, p.desktopConfig.lastIndexOf("/"))] : [])];
+  return {
+    tracks: (path: string) => path === p.claudeJson || roots.some((r) => path.startsWith(`${r}/`)),
+    keyedUnits: (path: string): string[][] | undefined =>
+      path === p.claudeJson ? claudeJsonKeyPaths(projects) : includeDesktop && path === p.desktopConfig ? [["mcpServers"]] : undefined,
+  };
+}
+
 export async function listTracked(host: Host, projects: string[], includeDesktop: boolean): Promise<Tracked[]> {
   const p = paths(host.home);
   const out: Tracked[] = [];
