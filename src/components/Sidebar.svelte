@@ -66,13 +66,7 @@
   }
   a.active {
     background: var(--sel);
-    color: var(--accent-700);
-  }
-  /* --sel is accent-700 in dark mode, so accent-700 text would vanish there */
-  @media (prefers-color-scheme: dark) {
-    a.active {
-      color: var(--text);
-    }
+    color: var(--sel-text);
   }
   .label {
     flex: 1;

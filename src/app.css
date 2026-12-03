@@ -26,6 +26,7 @@
   --line: var(--grey-200);
   --hover: rgb(0 0 0 / 0.05);
   --sel: var(--accent-100);
+  --sel-text: var(--accent-700);
   --text: var(--grey-900);
   --text-2: var(--grey-600);
   --text-3: var(--grey-500);
@@ -74,6 +75,7 @@
     --line: var(--grey-700);
     --hover: rgb(255 255 255 / 0.06);
     --sel: var(--accent-700);
+    --sel-text: var(--text);
     --text: var(--grey-100);
     --text-2: var(--grey-400);
     --text-3: var(--grey-500);
