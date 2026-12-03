@@ -3,6 +3,7 @@ import { runChecks, type Finding } from "./checks";
 import { ensureBaseline, detectDrift, trackNewGroups } from "./history/drift";
 import { applyRestore, currentContent, planRestore, planUndo, type RestoreChange, type RestorePlan, type Scope } from "./history/restore";
 import { HistoryStore, type Source } from "./history/store";
+import { AccessWatcher } from "./access.svelte";
 import { drawIcon } from "./icon";
 import { createDesktopHost } from "./platform/desktop-host";
 import type { Host } from "./platform/host";
@@ -22,9 +23,6 @@ export const WINDOW_OPTIONS: ClaudeDesktop.WindowOptions = Object.freeze({
   minWidth: 900,
   minHeight: 600,
 });
-
-const ACCESS_POLL_MS = 2500;
-const ACCESS_RETRY_MS = 120_000;
 
 export type Phase = "loading" | "no-access" | "onboarding" | "ready" | "error";
 
@@ -62,11 +60,10 @@ export class App {
   selected = $state<string | undefined>();
   notice = $state<{ ok: boolean; text: string } | null>(null);
 
-  watching = $state(false);
   refused = $state(false);
   private bootingNow = $state(false);
   private booting: Promise<void> | null = null;
-  private watcher?: () => void;
+  private accessWatcher = new AccessWatcher(this);
   private windowSet = false;
   private windowTries = 0;
   private timer?: ReturnType<typeof setInterval>;
@@ -85,7 +82,7 @@ export class App {
     return trackedScope(this.host.home, this.prefs.projects, this.prefs.includeDesktop);
   }
 
-  private note(feature: string, e: unknown) {
+  note(feature: string, e: unknown) {
     this.unavailable[feature] = msg(e);
   }
 
@@ -119,6 +116,14 @@ export class App {
 
   get busyBooting() {
     return this.bootingNow;
+  }
+
+  get bootPending() {
+    return this.booting !== null;
+  }
+
+  get watching() {
+    return this.accessWatcher.watching;
   }
 
   private async run(d: ClaudeDesktop): Promise<void> {
@@ -175,43 +180,6 @@ export class App {
     }
   }
 
-  private noAccess() {
-    this.phase = "no-access";
-    if (this.access !== "denied") this.watch();
-  }
-
-  // Access can read "unavailable" while Claude signs in, and fs can refuse briefly; re-check for a while.
-  private watch() {
-    if (this.watcher) return;
-    const started = Date.now();
-    const check = async () => {
-      if (Date.now() - started > ACCESS_RETRY_MS) return this.unwatch();
-      if (this.booting || this.phase !== "no-access" || !this.desktop) return;
-      const state = await this.desktop.permissions.state("full-access").catch(() => "unavailable" as const);
-      if (state === "granted") await this.boot(this.desktop);
-      else this.access = state;
-    };
-    const timer = setInterval(check, ACCESS_POLL_MS);
-    const onFocus = () => void check();
-    if (typeof window !== "undefined") {
-      window.addEventListener("focus", onFocus);
-      document.addEventListener("visibilitychange", onFocus);
-    }
-    this.watching = true;
-    this.watcher = () => {
-      clearInterval(timer);
-      if (typeof window !== "undefined") {
-        window.removeEventListener("focus", onFocus);
-        document.removeEventListener("visibilitychange", onFocus);
-      }
-    };
-  }
-
-  private unwatch() {
-    this.watcher?.();
-    this.watcher = undefined;
-    this.watching = false;
-  }
 
   private async onboard() {
     this.suggestions = await this.guard("Project suggestions", () => suggestProjects(this.host), []);
@@ -225,21 +193,22 @@ export class App {
     }
   }
 
+  private noAccess() {
+    this.accessWatcher.noAccess();
+  }
+
+  private unwatch() {
+    this.accessWatcher.unwatch();
+  }
+
+  grantAccess(): Promise<void> {
+    return this.accessWatcher.grantAccess();
+  }
+
   async finishOnboarding(projects: string[] | null): Promise<void> {
     this.onboarded?.(projects);
   }
 
-  async grantAccess(): Promise<void> {
-    const d = this.desktop;
-    if (!d || this.booting) return;
-    try {
-      if (this.access === "prompt") await d.permissions.request(["full-access"]);
-      else if (this.access === "denied") await d.permissions.manage();
-    } catch (e) {
-      this.note("Permissions dialog", e);
-    }
-    await this.boot(d);
-  }
 
   // Changes what is tracked; anything newly tracked is baselined before drift detection can see it.
   setTracking(projects: string[], includeDesktop: boolean): Promise<void> {
