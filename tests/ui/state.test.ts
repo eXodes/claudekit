@@ -144,6 +144,24 @@ describe("drift", () => {
   });
 });
 
+describe("claude CLI", () => {
+  it("a timed-out command fails and releases the app lock", async () => {
+    const host = withPrefs();
+    const a = make();
+    const { desktop } = fakeDesktop(host);
+    await a.boot(desktop);
+    const opts: unknown[] = [];
+    desktop.childProcess.exec = async (c, o) => (
+      opts.push(o), c.includes("command -v") ? { stdout: "/usr/local/bin/claude\n", stderr: "", code: 0, signal: null, truncated: false } : { stdout: "", stderr: "", code: null, signal: "SIGTERM", truncated: false }
+    );
+    const item = a.items.find((i) => i.kind === "plugin" && i.name === "fmt@acme" && i.layer === "global")!;
+    expect(await a.act(item, "disable")).toEqual({ ok: false, reason: "io", message: "The claude command timed out" });
+    expect(opts.at(-1)).toEqual({ timeout: 120000 });
+    await a.refresh();
+    expect(a.phase).toBe("ready");
+  });
+});
+
 describe("inspector actions per kind", () => {
   it("offers Edit only for user-owned settings, hooks, memory, agents and commands", async () => {
     const host = withPrefs();

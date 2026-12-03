@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { availableActions, disabledDesktopServers, runAction, shellQuote } from "../src/lib/actions";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { availableActions, CLI_TIMEOUT_MS, disabledDesktopServers, runAction, shellQuote } from "../src/lib/actions";
 import { HistoryStore } from "../src/lib/history/store";
 import type { Ctx } from "../src/lib/write";
 import type { Item } from "../src/lib/scan/model";
 import type { Tracked } from "../src/lib/scan/tracked";
 import { createMemoryHost } from "./support/memory-host";
+import { CLAUDE_PROBE, claudeBin } from "../src/lib/platform/claude-bin";
 
 const H = "/Users/exo";
 const CJ = `${H}/.claude.json`;
@@ -16,13 +17,17 @@ const PRJ = "/work/app";
 const item = (o: Partial<Item>): Item => ({
   id: "x", kind: "setting", name: "n", layer: "global", file: GS, value: null, readonly: false, ...o,
 });
+const BIN = "/usr/local/bin/claude";
+const run = (cmd: string) => cmd.replace(/^claude /, `'${BIN}' `);
 const setup = async (files: Record<string, string>, handlers = {}) => {
-  const host = createMemoryHost(files, {}, handlers);
+  const host = createMemoryHost(files, {}, { [CLAUDE_PROBE]: { stdout: `${BIN}\n`, stderr: "", code: 0 }, ...handlers });
   const ctx: Ctx = {
     host,
     store: await HistoryStore.open(host, "/app/history"),
     keyedUnits: (p) => (p === CJ ? [["mcpServers"], ["projects"]] : p === DC ? [["mcpServers"]] : undefined),
   };
+  await claudeBin(host);
+  host.execs.length = 0;
   return { host, ctx };
 };
 const json = (host: { files: Map<string, string> }, p: string) => JSON.parse(host.files.get(p)!);
@@ -60,7 +65,7 @@ describe("plugins", () => {
       return { stdout: "", stderr: "", code: 0 };
     };
     const r = await runAction(ctx, plugin("global", true), "disable", undefined, tracked);
-    expect(host.execs).toEqual([cmd]);
+    expect(host.execs).toEqual([cmd].map(run));
     expect(r).toMatchObject({ ok: true, entry: { source: "editor", note: cmd } });
     expect((await ctx.store.entries())[0].note).toBe(cmd);
   });
@@ -71,13 +76,13 @@ describe("plugins", () => {
     host.exec = async (c, cwd) => (host.execs.push(c), cwds.push(cwd), { stdout: "", stderr: "", code: 0 });
     await runAction(ctx, plugin("project-shared", false, PRJ), "enable", undefined, []);
     await runAction(ctx, plugin("project-local", false, PRJ), "enable", undefined, []);
-    expect(host.execs).toEqual(["claude plugin enable --scope project -- 'p@m'", "claude plugin enable --scope local -- 'p@m'"]);
+    expect(host.execs).toEqual(["claude plugin enable --scope project -- 'p@m'", "claude plugin enable --scope local -- 'p@m'"].map(run));
     expect(cwds).toEqual([PRJ, PRJ]);
   });
 
   it("non-zero exit fails with stderr and records nothing", async () => {
     const cmd = "claude plugin enable --scope user -- 'p@m'";
-    const { ctx } = await setup({ [GS]: "{}" }, { [cmd]: { stdout: "", stderr: "already enabled", code: 1 } });
+    const { ctx } = await setup({ [GS]: "{}" }, { [run(cmd)]: { stdout: "", stderr: "already enabled", code: 1 } });
     const r = await runAction(ctx, plugin("global", false), "enable", undefined, [{ path: GS, layer: "global", mode: "json" }]);
     expect(r).toEqual({ ok: false, reason: "io", message: "already enabled" });
     expect(await ctx.store.entries()).toHaveLength(0);
@@ -88,7 +93,7 @@ describe("plugins", () => {
     expect(await runAction(ctx, plugin("global", true), "add", {}, [])).toMatchObject({ ok: false, reason: "invalid" });
     await runAction(ctx, plugin("global", true), "add", { name: "q@m" }, []);
     await runAction(ctx, plugin("global", true), "remove", undefined, []);
-    expect(host.execs).toEqual(["claude plugin install --scope user -- 'q@m'", "claude plugin uninstall --scope user -y -- 'p@m'"]);
+    expect(host.execs).toEqual(["claude plugin install --scope user -- 'q@m'", "claude plugin uninstall --scope user -y -- 'p@m'"].map(run));
   });
 
   it("shell-quotes names containing a quote and a space", async () => {
@@ -164,7 +169,7 @@ describe("project .mcp.json servers", () => {
     const { host, ctx } = await setup({});
     await runAction(ctx, srv, "add", { name: "it_s", json: '{"command":"x y\'z"}' }, []);
     await runAction(ctx, { ...srv, name: "-h" }, "remove", undefined, []);
-    expect(host.execs).toEqual([`claude mcp add-json --scope project -- 'it_s' '{"command":"x y'\\''z"}'`, "claude mcp remove --scope project -- '-h'"]);
+    expect(host.execs).toEqual([`claude mcp add-json --scope project -- 'it_s' '{"command":"x y'\\''z"}'`, "claude mcp remove --scope project -- '-h'"].map(run));
   });
 
   it("add rejects option-like and quote/space names before running anything", async () => {
@@ -212,7 +217,7 @@ describe("user/local mcp", () => {
     const local = item({ kind: "mcp", name: "l", layer: "project-local", project: PRJ, file: CJ, keyPath: ["projects", PRJ, "mcpServers", "l"] });
     await runAction(ctx, user, "remove", undefined, []);
     await runAction(ctx, local, "remove", undefined, []);
-    expect(host.execs).toEqual(["claude mcp remove --scope user -- 'u'", "claude mcp remove --scope local -- 'l'"]);
+    expect(host.execs).toEqual(["claude mcp remove --scope user -- 'u'", "claude mcp remove --scope local -- 'l'"].map(run));
     expect(cwds).toEqual([undefined, PRJ]);
     expect(await runAction(ctx, user, "disable")).toMatchObject({ ok: false, reason: "invalid" });
   });
@@ -287,5 +292,57 @@ describe("desktop mcp", () => {
     const [d] = await disabledDesktopServers(host);
     expect(await runAction(ctx, d, "remove")).toEqual({ ok: true, entry: null, message: '{"command":"q"}' });
     expect(json(host, STASH)).toEqual({});
+  });
+});
+
+describe("claude CLI", () => {
+  afterEach(() => vi.useRealTimers());
+  const MISSING = "Couldn't find the claude command. Install Claude Code or add it to your PATH.";
+
+  it("passes a timeout and reports a timed-out command without recording", async () => {
+    const { host, ctx } = await setup({ [GS]: "{}" });
+    const opts: unknown[] = [];
+    host.exec = async (_c, _w, o) => (opts.push(o), { stdout: "", stderr: "", code: null, timedOut: true });
+    const r = await runAction(ctx, plugin("global", false), "enable", undefined, [{ path: GS, layer: "global", mode: "json" }]);
+    expect(r).toEqual({ ok: false, reason: "io", message: "The claude command timed out" });
+    expect(opts).toEqual([{ timeout: 120000 }]);
+    expect(await ctx.store.entries()).toHaveLength(0);
+  });
+
+  it("gives up on a command that never returns", async () => {
+    vi.useFakeTimers();
+    const { host, ctx } = await setup({});
+    host.exec = () => new Promise(() => {});
+    const r = runAction(ctx, plugin("global", false), "enable", undefined, []);
+    await vi.advanceTimersByTimeAsync(CLI_TIMEOUT_MS + 5000);
+    expect(await r).toEqual({ ok: false, reason: "io", message: "The claude command timed out" });
+  });
+
+  it("resolves the binary once from a login shell and runs it by absolute path", async () => {
+    const host = createMemoryHost({}, {}, { [CLAUDE_PROBE]: { stdout: "banner\n/Users/exo/bin/claude\n", stderr: "", code: 0 } });
+    const ctx: Ctx = { host, store: await HistoryStore.open(host, "/app/history") };
+    await runAction(ctx, plugin("global", false), "enable", undefined, []);
+    await runAction(ctx, plugin("global", true), "disable", undefined, []);
+    expect(host.execs).toEqual([CLAUDE_PROBE, "'/Users/exo/bin/claude' plugin enable --scope user -- 'p@m'", "'/Users/exo/bin/claude' plugin disable --scope user -- 'p@m'"]);
+  });
+
+  it("falls back to the first existing install location", async () => {
+    const host = createMemoryHost({ "/opt/homebrew/bin/claude": "", [`${H}/.claude/local/claude`]: "" }, {}, { [CLAUDE_PROBE]: { stdout: "", stderr: "", code: 1 } });
+    const ctx: Ctx = { host, store: await HistoryStore.open(host, "/app/history") };
+    await runAction(ctx, plugin("global", false), "enable", undefined, []);
+    expect(host.execs.at(-1)).toBe("'/opt/homebrew/bin/claude' plugin enable --scope user -- 'p@m'");
+  });
+
+  it("explains a missing binary instead of running anything", async () => {
+    const host = createMemoryHost({}, {}, { [CLAUDE_PROBE]: { stdout: "", stderr: "", code: 1 } });
+    const ctx: Ctx = { host, store: await HistoryStore.open(host, "/app/history") };
+    expect(await runAction(ctx, plugin("global", false), "enable", undefined, [])).toEqual({ ok: false, reason: "io", message: MISSING });
+    expect(host.execs).toEqual([CLAUDE_PROBE]);
+  });
+
+  it("explains exit 127", async () => {
+    const cmd = "claude plugin enable --scope user -- 'p@m'";
+    const { ctx } = await setup({}, { [run(cmd)]: { stdout: "", stderr: "zsh: command not found", code: 127 } });
+    expect(await runAction(ctx, plugin("global", false), "enable", undefined, [])).toEqual({ ok: false, reason: "io", message: MISSING });
   });
 });

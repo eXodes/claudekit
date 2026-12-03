@@ -26,9 +26,15 @@ export async function createDesktopHost(d: ClaudeDesktop): Promise<Host> {
     },
     trash: (p) => d.shell.trashItem(x(p)),
     remove: (p) => d.fs.rm(x(p), { force: true }),
-    async exec(cmd, cwd) {
-      const r = await d.childProcess.exec(cmd, cwd ? { cwd: x(cwd) } : undefined);
-      return { stdout: r.stdout, stderr: r.stderr, code: r.code };
+    async exec(cmd, cwd, opts) {
+      const o = { ...(cwd ? { cwd: x(cwd) } : {}), ...(opts?.timeout ? { timeout: opts.timeout } : {}) };
+      try {
+        const r = await d.childProcess.exec(cmd, o);
+        return { stdout: r.stdout, stderr: r.stderr, code: r.code, ...(opts?.timeout && r.code === null && r.signal ? { timedOut: true } : {}) };
+      } catch (e) {
+        if (opts?.timeout && e instanceof Error && /ETIMEDOUT|timed? ?out/i.test(e.message)) return { stdout: "", stderr: e.message, code: null, timedOut: true };
+        throw e;
+      }
     },
     now: () => Date.now(),
   };

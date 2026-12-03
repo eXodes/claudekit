@@ -2,6 +2,7 @@ export interface ExecResult {
   stdout: string;
   stderr: string;
   code: number | null;
+  timedOut?: boolean;
 }
 
 export interface Host {
@@ -14,7 +15,7 @@ export interface Host {
   list(dir: string): Promise<{ name: string; isDir: boolean; isFile: boolean }[]>;
   trash(path: string): Promise<void>;
   remove(path: string): Promise<void>;
-  exec(cmd: string, cwd?: string): Promise<ExecResult>;
+  exec(cmd: string, cwd?: string, opts?: { timeout?: number }): Promise<ExecResult>;
   now(): number;
 }
 

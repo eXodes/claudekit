@@ -1,5 +1,6 @@
 import { paths } from "./platform/paths";
-import type { Host } from "./platform/host";
+import type { ExecResult, Host } from "./platform/host";
+import { CLAUDE_MISSING, claudeBin, forgetClaudeBin } from "./platform/claude-bin";
 import { detectFormat, getAt, parseJson, setAt, stringify } from "./json/keypath";
 import { sha256 } from "./history/hash";
 import { detectDrift } from "./history/drift";
@@ -89,13 +90,34 @@ function touched(home: string, kind: "plugin" | "mcp", scope: "user" | "project"
   return tracked.filter((t) => set.has(t.path));
 }
 
-async function cli(ctx: Ctx, cmd: string, cwd: string | undefined, tracked: Tracked[] | undefined): Promise<ActionResult> {
+export const CLI_TIMEOUT_MS = 120_000;
+
+// the desktop timeout should end the process; the race is a backstop so the app lock is never held forever
+async function execCli(host: Host, cmd: string, cwd: string | undefined): Promise<ExecResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<ExecResult>((r) => (timer = setTimeout(() => r({ stdout: "", stderr: "", code: null, timedOut: true }), CLI_TIMEOUT_MS + 5000)));
+  try {
+    return await Promise.race([host.exec(cmd, cwd, { timeout: CLI_TIMEOUT_MS }), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function cli(ctx: Ctx, args: string, cwd: string | undefined, tracked: Tracked[] | undefined): Promise<ActionResult> {
   if (!tracked) return fail("invalid", "tracked files are required to record a CLI action");
+  const cmd = `claude ${args}`;
+  const bin = await claudeBin(ctx.host);
+  if (!bin) return fail("io", CLAUDE_MISSING);
   let res;
   try {
-    res = await ctx.host.exec(cmd, cwd);
+    res = await execCli(ctx.host, `${shellQuote(bin)} ${args}`, cwd);
   } catch (e) {
     return fail("io", msg(e));
+  }
+  if (res.timedOut) return fail("io", "The claude command timed out");
+  if (res.code === 127) {
+    forgetClaudeBin(ctx.host);
+    return fail("io", CLAUDE_MISSING);
   }
   if (res.code !== 0) return fail("io", res.stderr || res.stdout || `Command exited with ${res.code}: ${cmd}`);
   try {
@@ -150,7 +172,7 @@ async function removeFile(ctx: Ctx, item: Item): Promise<ActionResult> {
 async function mcpProject(ctx: Ctx, item: Item, action: Action, input: Record<string, string> | undefined, tracked: Tracked[] | undefined): Promise<ActionResult> {
   const project = item.project!;
   const t = tracked && touched(ctx.host.home, "mcp", "project", project, tracked);
-  if (action === "remove") return cli(ctx, `claude mcp remove --scope project -- ${shellQuote(item.name)}`, project, t);
+  if (action === "remove") return cli(ctx, `mcp remove --scope project -- ${shellQuote(item.name)}`, project, t);
   if (action === "add") return mcpAdd(ctx, "project", project, input, t);
   const file = `${project}/.claude/settings.local.json`;
   const [on, off] = action === "enable" ? ["enabledMcpjsonServers", "disabledMcpjsonServers"] : ["disabledMcpjsonServers", "enabledMcpjsonServers"];
@@ -179,14 +201,14 @@ function mcpAdd(ctx: Ctx, scope: string, cwd: string | undefined, input: Record<
   if (!name || !MCP_NAME.test(name)) return fail("invalid", "input.name must match [A-Za-z0-9_-]+ and not start with -");
   const j = mcpJson(input);
   if ("ok" in j) return j;
-  return cli(ctx, `claude mcp add-json --scope ${scope} -- ${shellQuote(name)} ${shellQuote(JSON.stringify(j.json))}`, cwd, tracked);
+  return cli(ctx, `mcp add-json --scope ${scope} -- ${shellQuote(name)} ${shellQuote(JSON.stringify(j.json))}`, cwd, tracked);
 }
 
 async function mcpCli(ctx: Ctx, item: Item, action: Action, input: Record<string, string> | undefined, tracked: Tracked[] | undefined): Promise<ActionResult> {
   const scope = scopeOf(item)!;
   const cwd = item.project;
   const t = tracked && touched(ctx.host.home, "mcp", scope, cwd, tracked);
-  if (action === "remove") return cli(ctx, `claude mcp remove --scope ${scope} -- ${shellQuote(item.name)}`, cwd, t);
+  if (action === "remove") return cli(ctx, `mcp remove --scope ${scope} -- ${shellQuote(item.name)}`, cwd, t);
   if (action !== "add") return fail("invalid", `${action} is not available for this server`);
   return mcpAdd(ctx, scope, cwd, input, t);
 }
@@ -296,7 +318,7 @@ export async function runAction(
       }
       const yes = action === "remove" ? " -y" : "";
       const t = tracked && touched(ctx.host.home, "plugin", scope, item.project, tracked);
-      return cli(ctx, `claude plugin ${verb} --scope ${scope}${yes} -- ${shellQuote(name)}`, item.project, t);
+      return cli(ctx, `plugin ${verb} --scope ${scope}${yes} -- ${shellQuote(name)}`, item.project, t);
     }
     case "file-skill": {
       if (action === "remove") return removeFile(ctx, item);
