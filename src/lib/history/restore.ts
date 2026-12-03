@@ -2,6 +2,7 @@ import { isSecretPath } from "../claude/redact";
 import { getAt, parseJson } from "../json/keypath";
 import { writeJsonKey, writeText, type Ctx, type Unrecorded, type WriteResult } from "../write";
 import { sha256 } from "./hash";
+import { unitContent } from "./unit";
 import { stateKey, type FileChange } from "./store";
 
 export type RestoreChange = { path: string; keyPath?: string[]; current: string | null; target: string | null; touchesSecret: boolean };
@@ -35,8 +36,7 @@ async function currentContent(ctx: Ctx, u: Unit): Promise<string | null> {
   const text = await ctx.host.read(u.path);
   if (!u.keyPath || text === null) return text;
   const p = parseJson(text);
-  const v = p.ok ? getAt(p.value, u.keyPath) : undefined;
-  return v === undefined ? null : JSON.stringify(v, null, 2);
+  return p.ok ? unitContent(p.value, u.keyPath) : null;
 }
 
 const hashOrNull = (t: string | null) => (t === null ? null : sha256(t));
@@ -114,7 +114,7 @@ async function applyOne(ctx: Ctx, c: RestoreChange): Promise<Unrecorded> {
   const raw = await ctx.host.read(c.path);
   const parsed = raw === null ? undefined : parseJson(raw);
   const base = parsed?.ok ? getAt(parsed.value, c.keyPath) : undefined;
-  if ((await hashOrNull(base === undefined ? null : JSON.stringify(base, null, 2))) !== c.current)
+  if ((await hashOrNull(parsed?.ok ? unitContent(parsed.value, c.keyPath) : null)) !== c.current)
     return { ok: false, reason: "conflict", message: "Value changed on disk" };
   const r = await writeJsonKey(ctx, c.path, c.keyPath, text === null ? undefined : JSON.parse(text), base, "restore", extra);
   // history records keyed units as their JSON content (drift format), not the whole file

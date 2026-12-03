@@ -13,7 +13,7 @@ const CJ = "/Users/exo/.claude.json";
 const setup = async (files: Record<string, string>) => {
   const host = createMemoryHost(files);
   const store = await HistoryStore.open(host, "/data");
-  const ctx: Ctx = { host, store };
+  const ctx: Ctx = { host, store, keyedUnits: (p) => (p === CJ ? [["theme"], ["b"]] : undefined) };
   const base = await store.append({
     source: "baseline",
     files: await Promise.all(Object.entries(files).map(async ([path, t]) => ({ path, before: null, after: await store.put(t) }))),
@@ -128,6 +128,16 @@ describe("restore", () => {
     expect((await store.entries())[0].files).toEqual([{ path: CJ, keyPath: ["theme"], before: await sha256('"light"'), after: await sha256('"dark"') }]);
   });
 
+  it("restores an entry produced by writeJsonKey on a keyed file", async () => {
+    const { host, ctx, store } = await setup({ [CJ]: JSON.stringify({ theme: "dark", z: 1 }) });
+    const w = await writeJsonKey(ctx, CJ, ["theme"], "light", "dark", "editor");
+    if (!w.ok) throw new Error(w.message);
+    await writeJsonKey(ctx, CJ, ["theme"], "blue", "light", "editor");
+    await applyRestore(ctx, await planRestore(ctx, w.entry.id, { path: CJ, keyPath: ["theme"] }));
+    expect(JSON.parse(host.files.get(CJ)!)).toEqual({ theme: "light", z: 1 });
+    expect((await store.entries())[0].files[0].after).toBe(await sha256('"light"'));
+  });
+
   it("deletes a key whose target is absent", async () => {
     const { host, ctx, store } = await setup({ [CJ]: JSON.stringify({ a: 1 }) });
     const e = await store.append({ source: "drift", files: [{ path: CJ, keyPath: ["b"], before: null, after: null }] });
@@ -173,7 +183,7 @@ describe("restore", () => {
 it("conflicts when a keyed value changed since the plan", async () => {
   const host = createMemoryHost({ [CJ]: JSON.stringify({ theme: "light" }) });
   const store = await HistoryStore.open(host, "/data");
-  const ctx: Ctx = { host, store };
+  const ctx: Ctx = { host, store, keyedUnits: () => [["theme"]] };
   const e = await store.append({ source: "baseline", files: [{ path: CJ, keyPath: ["theme"], before: null, after: await store.put('"dark"') }] });
   const plan = await planRestore(ctx, e.id, { path: CJ, keyPath: ["theme"] });
   host.files.set(CJ, JSON.stringify({ theme: "blue" }));

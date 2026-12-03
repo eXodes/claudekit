@@ -1,8 +1,9 @@
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { createMemoryHost, type MemoryHost } from "./support/memory-host";
 import { HistoryStore } from "../src/lib/history/store";
 import { sha256 } from "../src/lib/history/hash";
 import { writeJsonKey, writeText, type Ctx } from "../src/lib/write";
+import { detectDrift } from "../src/lib/history/drift";
 
 const P = "/Users/exo/.claude/settings.json";
 let host: MemoryHost;
@@ -142,7 +143,7 @@ it("concurrent writes to different keys of one file both land", async () => {
   expect(JSON.parse(host.files.get(P)!)).toEqual({ a: 5, b: 6 });
 });
 
-it("success records hashes, source, path and keyPath", async () => {
+it("success on an unkeyed file records a whole-file change without keyPath", async () => {
   const before = '{"a":1,"b":1}\n';
   const r = await writeJsonKey(ctx, P, ["a"], 5, 1, "preferences", {
     prompt: "p",
@@ -151,7 +152,6 @@ it("success records hashes, source, path and keyPath", async () => {
   expect(r.entry).toMatchObject({ source: "preferences", prompt: "p" });
   expect(r.entry.files[0]).toEqual({
     path: P,
-    keyPath: ["a"],
     before: await sha256(before),
     after: await sha256(host.files.get(P)!),
   });
@@ -176,6 +176,49 @@ it("record:false writes but returns the change instead of appending", async () =
   expect(host.files.get(P)).toBe("{}");
   expect(await ctx.store.entries()).toHaveLength(0);
   const k = await writeJsonKey(ctx, P, ["a"], 2, undefined, "restore", { record: false });
-  expect(k).toMatchObject({ ok: true, change: { path: P, keyPath: ["a"] } });
+  expect(k).toMatchObject({ ok: true, change: { path: P } });
+  expect(k.ok && k.change.keyPath).toBeUndefined();
   expect(await ctx.store.entries()).toHaveLength(0);
+});
+
+describe("keyed files", () => {
+  const CJ = "/Users/exo/.claude.json";
+  const units = [["mcpServers"], ["theme"]];
+  const keyed = async () => {
+    await setup({ [CJ]: JSON.stringify({ theme: "dark", mcpServers: { a: { x: 1 } }, account: "secret" }, null, 2) + "\n" });
+    ctx.keyedUnits = (p) => (p === CJ ? units : undefined);
+  };
+
+  it("records the covering unit in drift format and never stores the whole file", async () => {
+    await keyed();
+    const r = await writeJsonKey(ctx, CJ, ["mcpServers", "a", "x"], 2, 1, "editor");
+    if (!r.ok) throw new Error(r.message);
+    const f = r.entry.files[0];
+    expect(f.keyPath).toEqual(["mcpServers"]);
+    expect(f.before).toBe(await sha256(JSON.stringify({ a: { x: 1 } }, null, 2)));
+    expect(f.after).toBe(await sha256(JSON.stringify({ a: { x: 2 } }, null, 2)));
+    for (const h of await host.list("/app/history/blobs")) expect(await ctx.store.get(h.name)).not.toContain("secret");
+  });
+
+  it("is not seen as drift afterwards", async () => {
+    await keyed();
+    await ctx.store.append({ source: "baseline", files: [{ path: CJ, keyPath: ["mcpServers"], before: null, after: await ctx.store.put(JSON.stringify({ a: { x: 1 } }, null, 2)) }, { path: CJ, keyPath: ["theme"], before: null, after: await ctx.store.put('"dark"') }] });
+    await writeJsonKey(ctx, CJ, ["mcpServers", "a", "x"], 2, 1, "editor");
+    const t = [{ path: CJ, layer: "global" as const, mode: "json" as const, keyPaths: units }];
+    expect(await detectDrift(host, ctx.store, t)).toBeNull();
+  });
+
+  it("refuses writes outside tracked units", async () => {
+    await keyed();
+    const before = host.files.get(CJ);
+    expect(await writeJsonKey(ctx, CJ, ["account"], "x", "secret", "editor")).toMatchObject({ ok: false, reason: "invalid" });
+    expect(host.files.get(CJ)).toBe(before);
+    expect(await ctx.store.entries()).toHaveLength(0);
+  });
+
+  it("record:false returns the unit change", async () => {
+    await keyed();
+    const r = await writeJsonKey(ctx, CJ, ["theme"], "light", "dark", "restore", { record: false });
+    expect(r).toMatchObject({ ok: true, change: { keyPath: ["theme"], before: await sha256('"dark"'), after: await sha256('"light"') } });
+  });
 });

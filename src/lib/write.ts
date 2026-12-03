@@ -1,5 +1,6 @@
 import { expandHome, type Host } from "./platform/host";
 import { sha256 } from "./history/hash";
+import { unitContent } from "./history/unit";
 import type { Entry, FileChange, HistoryStore, Source } from "./history/store";
 import { detectFormat, getAt, parseJson, setAt, stringify, type Format } from "./json/keypath";
 
@@ -7,6 +8,7 @@ export type Ctx = {
   host: Host;
   store: HistoryStore;
   validate?: (path: string, text: string) => string | null;
+  keyedUnits?: (path: string) => string[][] | undefined;
 };
 export type WriteResult =
   | { ok: true; entry: Entry }
@@ -88,18 +90,33 @@ async function commit(
 
   async function run(real: string): Promise<WriteResult> {
     try {
+      let unit: string[] | undefined;
+      if (keyPath) {
+        const units = ctx.keyedUnits?.(path);
+        if (units) {
+          unit = units.find((u) => u.length <= keyPath.length && u.every((k, i) => k === keyPath[i]));
+          if (!unit) return fail("invalid", `${keyPath.join(".")} is not a tracked unit of ${path}`);
+        }
+      }
       const current = await host.read(real);
       const p = await plan(current);
       if ("ok" in p) return p;
       const err = validate(ctx, path, p.next);
       if (err !== null) return fail("invalid", err);
-      const before = current === null ? null : await store.put(current);
-      const after = await store.put(p.next);
+      const content = async (text: string | null) => {
+        if (text === null) return null;
+        if (!unit) return text;
+        const parsed = parseJson(text);
+        return parsed.ok ? unitContent(parsed.value, unit) : null;
+      };
+      const [b, a] = [await content(current), await content(p.next)];
+      const before = b === null ? null : await store.put(b);
+      const after = a === null ? null : await store.put(a);
       tmp = `${real}.claudekit-tmp`;
       await host.write(tmp, p.next);
       await host.rename(tmp, real);
       tmp = null;
-      const change: FileChange = { path, ...(keyPath ? { keyPath } : {}), before, after };
+      const change: FileChange = { path, ...(unit ? { keyPath: unit } : {}), before, after };
       if (extra?.record === false) return { ok: true, change } as unknown as WriteResult;
       const entry = await store.append({
         source,

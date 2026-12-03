@@ -1,5 +1,6 @@
 import type { Host } from "../platform/host";
 import { getAt, parseJson } from "../json/keypath";
+import { unitContent } from "./unit";
 import type { Tracked } from "../scan/tracked";
 import { sha256 } from "./hash";
 import { stateKey, type Entry, type FileChange, type HistoryStore, type Source } from "./store";
@@ -16,8 +17,7 @@ export async function snapshotUnit(host: Host, t: Tracked): Promise<Unit[]> {
     parsed = r.value;
   }
   return t.keyPaths.map((keyPath) => {
-    const v = text === null ? undefined : getAt(parsed, keyPath);
-    return { path: t.path, keyPath, content: v === undefined ? null : JSON.stringify(v, null, 2) };
+    return { path: t.path, keyPath, content: text === null ? null : unitContent(parsed, keyPath) };
   });
 }
 
