@@ -36,11 +36,8 @@
     loaded = true;
   }
 
-  $effect(() => {
-    void item.id;
-    loaded = false;
-    load().catch((e) => (failure = `Could not read ${item.file}: ${e instanceof Error ? e.message : e}`));
-  });
+  // Home remounts the editor per item id; refreshes hand in a new item object and must not reload the text.
+  load().catch((e) => (failure = `Could not read ${item.file}: ${e instanceof Error ? e.message : e}`));
 
   const error = $derived.by(() => {
     if (keyed || item.file.endsWith(".json")) {
@@ -53,8 +50,15 @@
   async function save() {
     saving = true;
     failure = "";
-    const r = keyed ? await app.saveKey(item, JSON.parse(text), baseValue) : await app.saveText(item.file, text, baseHash);
-    saving = false;
+    let r;
+    try {
+      r = keyed ? await app.saveKey(item, JSON.parse(text), baseValue) : await app.saveText(item.file, text, baseHash);
+    } catch (e) {
+      failure = `Save failed: ${e instanceof Error ? e.message : e}`;
+      return;
+    } finally {
+      saving = false;
+    }
     if (r.ok) return onclose();
     if (r.reason === "conflict") {
       const cur = r.current ?? null;

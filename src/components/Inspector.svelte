@@ -41,10 +41,6 @@
   let input = $state({ name: "", json: "" });
   let busy = $state(false);
 
-  $effect(() => {
-    void item.id;
-    pending = null;
-  });
 
   const needsInput = (a: Action) => a === "add";
   const needsConfirm = (a: Action) => a === "remove";
@@ -56,9 +52,17 @@
       return;
     }
     busy = true;
-    const r = await app.act(item, a, needsInput(a) ? { name: input.name, ...(item.kind === "mcp" ? { json: input.json } : {}) } : undefined);
-    busy = false;
-    pending = null;
+    let r;
+    try {
+      r = await app.act(item, a, needsInput(a) ? { name: input.name, ...(item.kind === "mcp" ? { json: input.json } : {}) } : undefined);
+    } catch (e) {
+      app.notice = { ok: false, text: e instanceof Error ? e.message : String(e) };
+      return;
+    } finally {
+      busy = false;
+    }
+    if (r.ok || !needsInput(a)) pending = null;
+    if (r.ok && needsInput(a)) input = { name: "", json: "" };
     app.notice = r.ok ? { ok: true, text: r.message ?? `${a[0].toUpperCase() + a.slice(1)} done.` } : { ok: false, text: r.message };
   }
 </script>

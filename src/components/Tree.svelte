@@ -1,38 +1,14 @@
 <script lang="ts">
   import type { Finding } from "../lib/checks";
-  import type { Item, Kind } from "../lib/scan/model";
+  import type { Item } from "../lib/scan/model";
+  import { baseName as name, treeSections, type Group } from "../lib/views/tree";
   import { href } from "../lib/router.svelte";
 
-  let { items, findings, missing, selected }: { items: Item[]; findings: Finding[]; missing: string[]; selected?: string } = $props();
+  let { items, findings, projects, missing, selected }: { items: Item[]; findings: Finding[]; projects: string[]; missing: string[]; selected?: string } =
+    $props();
 
-  const KINDS: [Kind, string][] = [
-    ["setting", "Settings"],
-    ["hook", "Hooks"],
-    ["mcp", "MCP servers"],
-    ["plugin", "Plugins"],
-    ["agent", "Agents"],
-    ["skill", "Skills"],
-    ["command", "Commands"],
-    ["memory", "CLAUDE.md"],
-    ["extension", "Extensions"],
-  ];
-  type Group = { label: string; items: Item[] };
-  type Section = { label: string; note?: string; groups: Group[] };
-
-  const byKind = (list: Item[]): Group[] =>
-    KINDS.map(([k, label]) => ({ label, items: list.filter((i) => i.kind === k) })).filter((g) => g.items.length);
   const dupes = (g: Group) => new Set(g.items.map((i) => i.name).filter((n, x, a) => a.indexOf(n) !== x));
-  const name = (p: string) => p.slice(p.lastIndexOf("/") + 1);
-
-  const sections = $derived.by(() => {
-    const out: Section[] = [];
-    const add = (label: string, list: Item[], note?: string) => (list.length || note) && out.push({ label, note, groups: byKind(list) });
-    for (const [layer, label] of [["desktop", "Desktop"], ["global", "Global"], ["managed", "Managed"], ["plugin", "Plugins"]] as const)
-      add(label, items.filter((i) => i.layer === layer));
-    const projects = [...new Set(items.flatMap((i) => (i.project ? [i.project] : [])).concat(missing))];
-    for (const p of projects) add(name(p), items.filter((i) => i.project === p), missing.includes(p) ? "Missing" : undefined);
-    return out;
-  });
+  const sections = $derived(treeSections(items, projects, missing));
 
   const severity = $derived.by(() => {
     const m = new Map<string, Finding["severity"]>();
@@ -48,9 +24,10 @@
 </script>
 
 <div class="tree">
-  {#each sections as s (s.label)}
+  {#each sections as s (s.key)}
     <details open>
       <summary>{s.label}{#if s.note}<span class="note">{s.note}</span>{/if}</summary>
+      {#if !s.groups.length}<p class="none">No config files</p>{/if}
       {#each s.groups as g (g.label)}
         {@const dup = dupes(g)}
         <details open class="group">
@@ -147,6 +124,10 @@
   }
   .dot.warning {
     background: var(--warn);
+  }
+  .none {
+    margin: 0 0 0.25rem 1.9rem;
+    color: var(--muted);
   }
   .empty {
     color: var(--muted);

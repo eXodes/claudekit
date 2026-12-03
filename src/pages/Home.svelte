@@ -17,13 +17,13 @@
 
 <div class="home">
   <div class="pane tree">
-    <Tree items={app.items} findings={app.findings} missing={app.missingProjects} selected={app.selected} />
+    <Tree items={app.items} findings={app.findings} projects={app.prefs.projects} missing={app.missingProjects} selected={app.selected} />
   </div>
   <div class="pane main">
     {#if item && editing}
       {#key item.id}<Editor {item} onclose={() => (editing = false)} />{/key}
     {:else if item}
-      <Inspector {item} onedit={() => (editing = true)} />
+      {#key item.id}<Inspector {item} onedit={() => (editing = true)} />{/key}
     {:else}
       <p class="empty">Select an item to see where it comes from and what overrides it.</p>
     {/if}

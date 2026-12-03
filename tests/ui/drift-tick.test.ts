@@ -21,3 +21,15 @@ it("skips a tick while the previous one is still running", async () => {
   await a.tick();
   expect(drift.detectDrift).toHaveBeenCalledTimes(2);
 });
+
+it("skips launch drift when the baseline failed", async () => {
+  const host = createMemoryHost({ ...homeFiles(), [`/Users/exo/Library/Application Support/ClaudeKit/prefs.json`]: JSON.stringify({ projects: [APP] }) });
+  vi.mocked(drift.detectDrift).mockClear();
+  vi.spyOn(drift, "ensureBaseline").mockRejectedValueOnce(new Error("EIO: disk"));
+  const a = createApp();
+  await a.boot(fakeDesktop(host).desktop);
+  a.stop();
+  expect(a.phase).toBe("ready");
+  expect(a.unavailable["History baseline"]).toBe("EIO: disk");
+  expect(drift.detectDrift).not.toHaveBeenCalled();
+});

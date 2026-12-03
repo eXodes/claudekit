@@ -22,6 +22,9 @@ export const WINDOW_OPTIONS: ClaudeDesktop.WindowOptions = Object.freeze({
   minHeight: 600,
 });
 
+const ACCESS_POLL_MS = 2500;
+const ACCESS_RETRY_MS = 120_000;
+
 export type Phase = "loading" | "no-access" | "onboarding" | "ready" | "error";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -59,7 +62,13 @@ export class App {
   selected = $state<string | undefined>();
   notice = $state<{ ok: boolean; text: string } | null>(null);
 
+  watching = $state(false);
+  refused = $state(false);
+  private bootingNow = $state(false);
+  private booting: Promise<void> | null = null;
+  private watcher?: () => void;
   private windowSet = false;
+  private windowTries = 0;
   private timer?: ReturnType<typeof setInterval>;
   private busy: Promise<unknown> | null = null;
   private onboarded?: (projects: string[] | null) => void;
@@ -98,19 +107,35 @@ export class App {
     }
   }
 
-  async boot(d: ClaudeDesktop): Promise<void> {
+  boot(d: ClaudeDesktop): Promise<void> {
+    this.booting ??= this.run(d).finally(() => (this.booting = null));
+    return this.booting;
+  }
+
+  get busyBooting() {
+    return this.bootingNow;
+  }
+
+  private async run(d: ClaudeDesktop): Promise<void> {
     this.desktop = d;
+    this.bootingNow = true;
     this.phase = "loading";
-    if (!this.windowSet) {
-      this.windowSet = true;
-      await this.guard("App icon", async () => d.app.dock.setIcon(drawIcon(256)), undefined);
-      await this.guard("Window style", () => d.window.setOptions(WINDOW_OPTIONS), undefined);
+    try {
+      await this.boot1(d);
+    } finally {
+      this.bootingNow = false;
+    }
+  }
+
+  private async boot1(d: ClaudeDesktop): Promise<void> {
+    if (!this.windowSet && this.windowTries < 2) {
+      this.windowTries++;
+      if (this.windowTries === 1) await this.guard("App icon", async () => d.app.dock.setIcon(drawIcon(256)), undefined);
+      this.windowSet = await this.guard("Window style", async () => (await d.window.setOptions(WINDOW_OPTIONS), true), false);
     }
     this.access = await d.permissions.state("full-access").catch(() => "unavailable" as const);
-    if (this.access !== "granted" || !d.fs) {
-      this.phase = "no-access";
-      return;
-    }
+    this.refused = false;
+    if (this.access !== "granted" || !d.fs) return this.noAccess();
     try {
       if (!this.store) {
         this.host = await createDesktopHost(d);
@@ -122,20 +147,61 @@ export class App {
       this.prefs = await loadPrefs(this.host, this.appData);
       if (!this.prefs.projects.length) await this.onboard();
       const tracked = await listTracked(this.host, this.prefs.projects, this.prefs.includeDesktop);
-      await this.guard("History baseline", () => ensureBaseline(this.host, this.store, tracked), null);
+      const based = await this.guard("History baseline", async () => (await ensureBaseline(this.host, this.store, tracked), true), false);
       const { maxAgeDays, maxEntries } = this.prefs.retention;
       if (maxAgeDays || maxEntries) await this.guard("History pruning", () => this.store.prune(this.prefs.retention), 0);
-      await this.guard("Change tracking", () => detectDrift(this.host, this.store, tracked), null);
+      if (based) await this.guard("Change tracking", () => detectDrift(this.host, this.store, tracked), null);
       await this.refresh();
+      this.unwatch();
       this.phase = "ready";
       this.start();
     } catch (e) {
-      if (denied(e)) this.phase = "no-access";
-      else {
+      if (denied(e)) {
+        this.refused = true;
+        this.noAccess();
+      } else {
         this.error = msg(e);
         this.phase = "error";
       }
     }
+  }
+
+  private noAccess() {
+    this.phase = "no-access";
+    if (this.access !== "denied") this.watch();
+  }
+
+  // Access can read "unavailable" while Claude signs in, and fs can refuse briefly; re-check for a while.
+  private watch() {
+    if (this.watcher) return;
+    const started = Date.now();
+    const check = async () => {
+      if (Date.now() - started > ACCESS_RETRY_MS) return this.unwatch();
+      if (this.booting || this.phase !== "no-access" || !this.desktop) return;
+      const state = await this.desktop.permissions.state("full-access").catch(() => "unavailable" as const);
+      if (state === "granted") await this.boot(this.desktop);
+      else this.access = state;
+    };
+    const timer = setInterval(check, ACCESS_POLL_MS);
+    const onFocus = () => void check();
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", onFocus);
+      document.addEventListener("visibilitychange", onFocus);
+    }
+    this.watching = true;
+    this.watcher = () => {
+      clearInterval(timer);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", onFocus);
+        document.removeEventListener("visibilitychange", onFocus);
+      }
+    };
+  }
+
+  private unwatch() {
+    this.watcher?.();
+    this.watcher = undefined;
+    this.watching = false;
   }
 
   private async onboard() {
@@ -156,10 +222,10 @@ export class App {
 
   async grantAccess(): Promise<void> {
     const d = this.desktop;
-    if (!d) return;
+    if (!d || this.booting) return;
     try {
       if (this.access === "prompt") await d.permissions.request(["full-access"]);
-      else await d.permissions.manage();
+      else if (this.access === "denied") await d.permissions.manage();
     } catch (e) {
       this.note("Permissions dialog", e);
     }
@@ -172,6 +238,7 @@ export class App {
   }
 
   stop() {
+    this.unwatch();
     clearInterval(this.timer);
   }
 

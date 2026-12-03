@@ -52,9 +52,22 @@
               It reads and writes <code>~/.claude</code>, your project config and Claude Desktop config, and runs
               <code>claude</code> commands for plugin and MCP changes. Without full access it cannot show anything.
             </p>
-            <button class="primary" onclick={() => app.grantAccess()}>
-              {app.access === "prompt" ? "Allow full access" : "Open permissions"}
-            </button>
+            {#if app.refused}
+              <p>Full access is on, but a file call was refused. This can happen briefly while Claude signs in.</p>
+            {:else if app.access === "denied"}
+              <p>Full access is turned off for this app. Turn it on in the app's permissions.</p>
+            {:else if app.access === "unavailable"}
+              <p>Claude has not confirmed access yet. This can happen while it signs in or when another organization is selected.</p>
+            {/if}
+            {#if app.watching}<p class="muted">Checking access…</p>{/if}
+            <div class="row">
+              {#if app.access === "denied" || app.access === "prompt"}
+                <button class="primary" onclick={() => app.grantAccess()} disabled={app.busyBooting}>
+                  {app.access === "prompt" ? "Allow full access" : "Open permissions"}
+                </button>
+              {/if}
+              <button onclick={() => boot(d!)} disabled={app.busyBooting}>Try again</button>
+            </div>
           </section>
         {:else if app.phase === "error"}
           <section class="center">
@@ -161,6 +174,10 @@
   }
   .muted {
     color: var(--muted);
+  }
+  .row {
+    display: flex;
+    gap: 0.5rem;
   }
   code {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

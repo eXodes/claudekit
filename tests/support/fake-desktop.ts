@@ -2,7 +2,9 @@ import type { MemoryHost } from "./memory-host";
 
 const enoent = (p: string) => new Error(`ENOENT: ${p}`);
 
-export function fakeDesktop(host: MemoryHost, opts: { access?: ClaudeDesktop.PermissionState } = {}) {
+export type FakeOpts = { access?: ClaudeDesktop.PermissionState; failSetOptions?: number; failHomedir?: number };
+
+export function fakeDesktop(host: MemoryHost, opts: FakeOpts = {}) {
   const calls = { setOptions: [] as unknown[], setIcon: 0, manage: 0 };
   const fs = {
     async readFile(p: string) {
@@ -32,9 +34,21 @@ export function fakeDesktop(host: MemoryHost, opts: { access?: ClaudeDesktop.Per
       request: async () => ({}),
       manage: async () => void calls.manage++,
     },
-    window: { setOptions: async (o: unknown) => (calls.setOptions.push(o), { applied: "now", reloading: false, options: o }) },
+    window: {
+      async setOptions(o: unknown) {
+        calls.setOptions.push(o);
+        if (opts.failSetOptions && opts.failSetOptions-- > 0) throw new Error("ENOTSUP: hidden");
+        return { applied: "now", reloading: false, options: o };
+      },
+    },
     app: { dock: { setIcon: async () => void calls.setIcon++ } },
-    os: { homedir: async () => host.home, platform: async () => "darwin" },
+    os: {
+      async homedir() {
+        if (opts.failHomedir && opts.failHomedir-- > 0) throw new Error("EPERM: not yet");
+        return host.home;
+      },
+      platform: async () => "darwin",
+    },
     fs,
     shell: { trashItem: (p: string) => host.trash(p) },
     childProcess: { exec: (cmd: string, o?: { cwd?: string }) => host.exec(cmd, o?.cwd) },
