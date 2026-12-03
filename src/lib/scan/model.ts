@@ -64,7 +64,7 @@ function jsonItems(c: Ctx, text: string, t: Tracked): Item[] {
       if (v === undefined) return [];
       const key = kp[kp.length - 1];
       const proj = kp[0] === "projects" ? kp[1] : undefined;
-      // only mcpServers is writable in ~/.claude.json (reference 9.1); the enabled/disabled arrays change only through mcp-state actions
+      // only mcpServers is writable in ~/.claude.json; the enabled/disabled arrays change only through mcp-state actions
       const cc = { ...c, ...(proj ? { layer: "project-local" as Layer, project: proj } : {}), readonly: c.readonly || key !== "mcpServers" };
       return keyItems(cc, key, v, kp.slice(0, -1));
     });

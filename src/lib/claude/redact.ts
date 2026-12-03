@@ -23,7 +23,12 @@ const extraRe = (p: string) => {
 const isKeyName = (name: string, extra?: string[]) => KEY_RE.test(name) || !!extra?.some((p) => extraRe(p).test(name));
 
 export function isSecretPath(keyPath: string[], extraPatterns?: string[]): boolean {
-  return keyPath.some((s, i) => (i < keyPath.length - 1 && (s.toLowerCase() === "env" || s.toLowerCase() === "headers")) || isKeyName(s, extraPatterns));
+  // the segment after "projects" is a directory path, not a key name: /Users/x/auth-api is not a secret
+  return keyPath.some(
+    (s, i) =>
+      (i < keyPath.length - 1 && (s.toLowerCase() === "env" || s.toLowerCase() === "headers")) ||
+      (keyPath[i - 1] !== "projects" && isKeyName(s, extraPatterns)),
+  );
 }
 
 const assign = (s: string, head: RegExp, extra: string[] | undefined, out: (name: string, v: string) => string) => {

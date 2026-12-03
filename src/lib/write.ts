@@ -169,15 +169,14 @@ export function writeJsonKey<E extends Extra | undefined = undefined>(
       root = p.value;
       fmt = detectFormat(current);
     }
+    // an array parent is fine only when the key indexes into it
+    const holds = (v: unknown, k: string) => v !== null && typeof v === "object" && (!Array.isArray(v) || /^\d+$/.test(k));
     let cur = root;
-    for (const k of keyPath.slice(0, -1)) {
+    for (const [i, k] of keyPath.entries()) {
       if (cur === undefined) break;
-      if (cur === null || typeof cur !== "object" || Array.isArray(cur))
-        return fail("conflict", "Parent value changed on disk", current ?? undefined);
-      cur = (cur as Record<string, unknown>)[k];
+      if (!holds(cur, k)) return fail("conflict", "Parent value changed on disk", current ?? undefined);
+      if (i < keyPath.length - 1) cur = (cur as Record<string, unknown>)[k];
     }
-    if (cur !== undefined && (cur === null || typeof cur !== "object" || Array.isArray(cur)) && keyPath.length)
-      return fail("conflict", "Parent value changed on disk", current ?? undefined);
     if (stable(getAt(root, keyPath)) !== stable(baseValue))
       return fail("conflict", "Value changed on disk", current ?? undefined);
     return { next: stringify(setAt(root, keyPath, next), fmt) };

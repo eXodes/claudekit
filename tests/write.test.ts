@@ -245,3 +245,13 @@ it("copies an existing target to the temp file before writing, so its mode is ke
   expect((await writeText(ctx, "/n/new.md", "x", null, "editor")).ok).toBe(true);
   expect(calls.filter((x) => !x.includes(" /app/"))).toEqual(["write /n/new.md.claudekit-tmp"]);
 });
+
+it("writes a key inside an array, such as one hook entry", async () => {
+  const hook = { matcher: "Bash", hooks: [{ type: "command", command: "a" }] };
+  await setup({ [P]: JSON.stringify({ hooks: { PreToolUse: [hook] } }) });
+  const next = { ...hook, matcher: "Edit" };
+  const r = await writeJsonKey(ctx, P, ["hooks", "PreToolUse", "0"], next, hook, "editor");
+  expect(r.ok).toBe(true);
+  expect(JSON.parse(host.files.get(P)!)).toEqual({ hooks: { PreToolUse: [next] } });
+  expect(await writeJsonKey(ctx, P, ["hooks", "PreToolUse", "x"], 1, undefined, "editor")).toMatchObject({ ok: false, reason: "conflict" });
+});

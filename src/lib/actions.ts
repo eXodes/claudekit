@@ -4,10 +4,10 @@ import { CLAUDE_MISSING, claudeBin, forgetClaudeBin } from "./platform/claude-bi
 import { detectFormat, getAt, parseJson, setAt, stringify } from "./json/keypath";
 import { sha256 } from "./history/hash";
 import { detectDrift } from "./history/drift";
-import type { Entry } from "./history/store";
+import type { Entry, FileChange } from "./history/store";
 import type { Item } from "./scan/model";
 import { NOT_OPENED, type McpState } from "./scan/mcp-state";
-import type { Tracked } from "./scan/tracked";
+import { readText, type Tracked } from "./scan/tracked";
 import { withLock, writeJsonKey, writeText, type Ctx, type WriteResult } from "./write";
 
 export type Action = "enable" | "disable" | "add" | "remove";
@@ -121,8 +121,13 @@ async function cli(ctx: Ctx, args: string, cwd: string | undefined, tracked: Tra
   const cmd = `claude ${args}`;
   const bin = await claudeBin(ctx.host);
   if (!bin) return fail("io", CLAUDE_MISSING);
+  const known = new Set(tracked.map((t) => t.path));
+  const only = new Set(files.map((f) => f.path));
+  const all = [...tracked, ...files.filter((f) => !known.has(f.path))];
   let res;
   try {
+    // record pending outside edits first, or the command's entry would absorb other keys of a keyed file like ~/.claude.json
+    await detectDrift(ctx.host, ctx.store, all, { scope: ctx });
     res = await execCli(ctx.host, `${shellQuote(bin)} ${args}`, cwd);
   } catch (e) {
     return fail("io", msg(e));
@@ -134,10 +139,7 @@ async function cli(ctx: Ctx, args: string, cwd: string | undefined, tracked: Tra
   }
   if (res.code !== 0) return fail("io", res.stderr || res.stdout || `Command exited with ${res.code}: ${cmd}`);
   try {
-    const known = new Set(tracked.map((t) => t.path));
-    const only = new Set(files.map((f) => f.path));
-    const all = [...tracked, ...files.filter((f) => !known.has(f.path))];
-    return { ok: true, entry: await detectDrift(ctx.host, ctx.store, all, { source: "editor", note: cmd, only: (p) => only.has(p) }) };
+    return { ok: true, entry: await detectDrift(ctx.host, ctx.store, all, { source: "editor", note: cmd, only: (p) => only.has(p), scope: ctx }) };
   } catch (e) {
     return fail("io", msg(e));
   }
@@ -165,18 +167,35 @@ function settingsFile(item: Item, home: string): string | null {
   return null;
 }
 
+async function filesUnder(host: Host, d: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const e of await host.list(d)) {
+    if (e.isDir) out.push(...(await filesUnder(host, `${d}/${e.name}`)));
+    else if (e.isFile) out.push(`${d}/${e.name}`);
+  }
+  return out;
+}
+
+// A skill is removed as a folder, so every text file in it is recorded and undo brings the whole skill back.
 async function removeFile(ctx: Ctx, item: Item): Promise<ActionResult> {
   const target = item.kind === "skill" ? dir(item.file) : item.file;
   try {
     return await withLock(ctx, item.file, async () => {
       const text = await ctx.host.read(item.file);
       if (text === null) return fail("io", `${item.file} no longer exists`);
-      const before = await ctx.store.put(text);
+      const others = item.kind === "skill" ? (await filesUnder(ctx.host, target)).filter((p) => p !== item.file) : [];
+      const files: FileChange[] = [{ path: item.file, before: await ctx.store.put(text), after: null }];
+      const lost: string[] = [];
+      for (const p of others) {
+        const t = await readText(ctx.host, p);
+        if (t === null) lost.push(p.slice(target.length + 1));
+        else files.push({ path: p, before: await ctx.store.put(t), after: null });
+      }
       await ctx.host.trash(target);
       const entry = await ctx.store.append({
         source: "editor",
-        files: [{ path: item.file, before, after: null }],
-        note: `removed ${target}`,
+        files,
+        note: `removed ${target}${lost.length ? ` (not restorable: ${lost.join(", ")})` : ""}`,
       });
       return { ok: true as const, entry };
     });

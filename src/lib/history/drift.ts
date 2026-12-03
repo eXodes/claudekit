@@ -1,6 +1,6 @@
 import type { Host } from "../platform/host";
 import { getAt, parseJson } from "../json/keypath";
-import { unitContent } from "./unit";
+import { stillTracked, unitContent, type Scope } from "./unit";
 import type { Tracked } from "../scan/tracked";
 import { sha256 } from "./hash";
 import { stateKey, type Entry, type FileChange, type HistoryStore, type Source } from "./store";
@@ -79,14 +79,14 @@ export async function trackNewGroups(host: Host, store: HistoryStore, tracked: T
   return out;
 }
 
-// units that listTracked no longer returns because the file is gone
-async function missingKnown(host: Host, store: HistoryStore, tracked: Tracked[]): Promise<FileChange[]> {
+// units that listTracked no longer returns because the file is gone; units outside the tracked scope are not drift
+async function missingKnown(host: Host, store: HistoryStore, tracked: Tracked[], scope?: Scope): Promise<FileChange[]> {
   const covered = new Set(tracked.flatMap((t) => (t.keyPaths ? t.keyPaths.map((k) => stateKey(t.path, k)) : [t.path])));
   const out: FileChange[] = [];
   const parsedCache = new Map<string, unknown | undefined>();
   for (const u of store.knownUnits()) {
     const key = stateKey(u.path, u.keyPath);
-    if (covered.has(key)) continue;
+    if (covered.has(key) || (scope && !stillTracked(scope, u))) continue;
     const before = store.known(u.path, u.keyPath);
     const text = await host.read(u.path);
     if (!u.keyPath) {
@@ -110,7 +110,7 @@ export async function detectDrift(
   host: Host,
   store: HistoryStore,
   tracked: Tracked[],
-  opts: { source?: Source; note?: string; only?: (path: string) => boolean } = {},
+  opts: { source?: Source; note?: string; only?: (path: string) => boolean; scope?: Scope } = {},
 ): Promise<Entry | null> {
   const files: FileChange[] = [];
   const only = opts.only ?? (() => true);
@@ -124,7 +124,7 @@ export async function detectDrift(
     if ((await sha256(u.content)) === before) continue;
     files.push(withKey(u, before, await store.put(u.content)));
   }
-  files.push(...(await missingKnown(host, store, tracked)).filter((f) => only(f.path)));
+  files.push(...(await missingKnown(host, store, tracked, opts.scope)).filter((f) => only(f.path)));
   if (!files.length) return null;
   return store.append({ source: opts.source ?? "drift", files, ...(opts.note ? { note: opts.note } : {}) });
 }

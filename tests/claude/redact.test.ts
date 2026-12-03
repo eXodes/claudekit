@@ -302,3 +302,12 @@ describe("final review", () => {
     expect(redactText("python -u script.py")).toBe("python -u script.py");
   });
 });
+
+describe("project path segments", () => {
+  it("does not treat a project directory name as a secret key", () => {
+    expect(isSecretPath(["projects", "/Users/x/auth-service", "mcpServers", "s", "command"])).toBe(false);
+    expect(isSecretPath(["projects", "/Users/keyser/app", "mcpServers"])).toBe(false);
+    expect(isSecretPath(["projects", "/Users/x/auth-service", "mcpServers", "s", "env", "X"])).toBe(true);
+    expect(isSecretPath(["projects", "/p", "mcpServers", "s", "apiKey"])).toBe(true);
+  });
+});

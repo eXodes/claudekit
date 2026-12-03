@@ -87,7 +87,7 @@ describe("plugins", () => {
     const { ctx } = await setup({ [GS]: "{}" }, { [run(cmd)]: { stdout: "", stderr: "already enabled", code: 1 } });
     const r = await runAction(ctx, plugin("global", false), "enable", undefined, [{ path: GS, layer: "global", mode: "json" }]);
     expect(r).toEqual({ ok: false, reason: "io", message: "already enabled" });
-    expect(await ctx.store.entries()).toHaveLength(0);
+    expect((await ctx.store.entries()).filter((e) => e.source === "editor")).toHaveLength(0);
   });
 
   it("add installs by input.name and remove uninstalls; add without name is invalid", async () => {
@@ -132,7 +132,7 @@ describe("skills, agents, commands", () => {
     const r = await runAction(ctx, item({ kind: "skill", name: "sk", file: f }), "remove");
     expect(host.trashed).toEqual([`${H}/.claude/skills/sk`]);
     expect(host.files.has(f)).toBe(false);
-    expect(r).toMatchObject({ ok: true, entry: { source: "editor", note: `removed ${H}/.claude/skills/sk`, files: [{ path: f, after: null }] } });
+    expect(r).toMatchObject({ ok: true, entry: { source: "editor", note: `removed ${H}/.claude/skills/sk`, files: [{ path: f, after: null }, { path: `${H}/.claude/skills/sk/ref.md`, after: null }] } });
   });
 
   it("remove of an agent trashes just the file", async () => {
@@ -336,7 +336,7 @@ describe("claude CLI", () => {
     const r = await runAction(ctx, plugin("global", false), "enable", undefined, [{ path: GS, layer: "global", mode: "json" }]);
     expect(r).toEqual({ ok: false, reason: "io", message: "The claude command timed out" });
     expect(opts).toEqual([{ timeout: 120000 }]);
-    expect(await ctx.store.entries()).toHaveLength(0);
+    expect((await ctx.store.entries()).filter((e) => e.source === "editor")).toHaveLength(0);
   });
 
   it("gives up on a command that never returns", async () => {
@@ -447,5 +447,47 @@ describe("project MCP and connector toggles", () => {
     await runAction(ctx, state("shared", "project", true), "disable");
     expect(json(host, `${PRJ}/.claude/settings.local.json`)).toEqual({ disabledMcpjsonServers: ["shared"] });
     expect(json(host, CJ)).toEqual(JSON.parse(cj({})));
+  });
+});
+
+describe("review fixes", () => {
+  it("a CLI action records pending outside edits to other keys as drift, not as part of the command", async () => {
+    const start = { mcpServers: {}, projects: { "/a": { x: 1 } } };
+    const { host, ctx } = await setup({ [CJ]: JSON.stringify(start) });
+    const tracked: Tracked[] = [{ path: CJ, layer: "global", mode: "json", keyPaths: [["mcpServers"], ["projects"]] }];
+    const unit = (v: unknown) => ctx.store.put(JSON.stringify(v, null, 2));
+    await ctx.store.append({
+      source: "baseline",
+      files: [
+        { path: CJ, keyPath: ["mcpServers"], before: null, after: await unit({}) },
+        { path: CJ, keyPath: ["projects"], before: null, after: await unit(start.projects) },
+      ],
+    });
+    host.files.set(CJ, JSON.stringify({ ...start, projects: { "/a": { x: 2 } } }));
+    host.exec = async (c) => {
+      host.execs.push(c);
+      const cur = JSON.parse(host.files.get(CJ)!);
+      host.files.set(CJ, JSON.stringify({ ...cur, mcpServers: { s: { command: "x" } } }));
+      return { stdout: "", stderr: "", code: 0 };
+    };
+    const i = item({ kind: "mcp", name: "a", file: CJ, keyPath: ["mcpServers", "a"] });
+    const r = await runAction(ctx, i, "add", { name: "s", json: '{"command":"x"}' }, tracked);
+    expect(r).toMatchObject({ ok: true, entry: { source: "editor", files: [{ keyPath: ["mcpServers"] }] } });
+    const [editor, drift] = await ctx.store.entries();
+    expect(editor.files).toHaveLength(1);
+    expect(drift).toMatchObject({ source: "drift", files: [{ keyPath: ["projects"] }] });
+  });
+
+  it("removing a skill records every text file so undo brings the whole skill back", async () => {
+    const d = `${H}/.claude/skills/sk`;
+    const files = { [`${d}/SKILL.md`]: "# hi", [`${d}/scripts/run.sh`]: "echo hi", [`${d}/bin.dat`]: "a\0b" };
+    const { host, ctx } = await setup(files);
+    const r = await runAction(ctx, item({ kind: "skill", name: "sk", file: `${d}/SKILL.md` }), "remove");
+    if (!r.ok || !r.entry) throw new Error("remove failed");
+    expect(r.entry.note).toBe(`removed ${d} (not restorable: bin.dat)`);
+    expect(r.entry.files.map((f) => f.path)).toEqual([`${d}/SKILL.md`, `${d}/scripts/run.sh`]);
+    expect(await applyRestore(ctx, await planUndo(ctx, r.entry.id))).toMatchObject({ ok: true });
+    expect(host.files.get(`${d}/SKILL.md`)).toBe("# hi");
+    expect(host.files.get(`${d}/scripts/run.sh`)).toBe("echo hi");
   });
 });

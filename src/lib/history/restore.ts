@@ -2,7 +2,7 @@ import { isSecretPath } from "../claude/redact";
 import { getAt, parseJson } from "../json/keypath";
 import { withLock, writeJsonKey, writeText, type Ctx, type Unrecorded, type WriteResult } from "../write";
 import { sha256 } from "./hash";
-import { unitContent } from "./unit";
+import { stillTracked, unitContent } from "./unit";
 import { stateKey, type Entry, type FileChange } from "./store";
 
 export type RestoreChange = { path: string; keyPath?: string[]; current: string | null; target: string | null; touchesSecret: boolean };
@@ -44,9 +44,6 @@ export async function currentContent(ctx: Ctx, u: Unit): Promise<string | null> 
   return p.ok ? unitContent(p.value, u.keyPath) : null;
 }
 
-const sameKey = (a: string[], b: string[]) => a.length === b.length && a.every((k, i) => k === b[i]);
-const stillTracked = (ctx: Ctx, u: Unit) =>
-  (ctx.tracks?.(u.path) ?? true) && (u.keyPath ? !!ctx.keyedUnits?.(u.path)?.some((k) => sameKey(k, u.keyPath!)) : !ctx.keyedUnits?.(u.path));
 
 const hashOrNull = (t: string | null) => (t === null ? null : sha256(t));
 

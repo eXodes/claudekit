@@ -31,7 +31,7 @@ const GLOBAL_CONFIG_KEYS = [
 ];
 const PROJECT_KEYS = ["mcpServers", "disabledMcpServers", "enabledMcpServers", "hasTrustDialogAccepted"];
 
-// Read whitelist from reference 9.1; runtime keys (9.2) and the bare `projects` map are never tracked.
+// Only user-facing config keys of ~/.claude.json are tracked; runtime state keys and the bare `projects` map are not.
 export const claudeJsonKeyPaths = (projects: string[]): string[][] => [
   ["mcpServers"],
   ...GLOBAL_CONFIG_KEYS.map((k) => [k]),
@@ -49,7 +49,7 @@ export function trackedScope(home: string, projects: string[], includeDesktop: b
   };
 }
 
-export async function listTracked(host: Host, projects: string[], includeDesktop: boolean): Promise<Tracked[]> {
+export async function listTracked(host: Host, projects: string[], includeDesktop: boolean, rescan = true): Promise<Tracked[]> {
   const p = paths(host.home);
   const out: Tracked[] = [];
   const add = async (path: string, layer: Layer, project?: string, keyPaths?: string[][]) => {
@@ -81,7 +81,7 @@ export async function listTracked(host: Host, projects: string[], includeDesktop
       out.push({ path: `${root}/.claude/settings.json`, layer: "project-shared", project: root, mode: "json" });
       continue;
     }
-    for (const f of await projectFiles(host, root)) await add(f.path, f.layer, root);
+    for (const f of await projectFiles(host, root, rescan)) await add(f.path, f.layer, root);
     for (const f of await extensionFiles(host, `${root}/.claude`)) await add(f, "project-shared", root);
   }
   return out;

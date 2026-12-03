@@ -15,6 +15,8 @@ export async function suggestProjects(host: Host): Promise<{ path: string; exist
 }
 
 const esc = (s: string) => s.replace(/[.+^${}()|[\]\\?]/g, "\\$&");
+const GLOB: Record<string, string> = { "**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]" };
+const globRe = (s: string) => new RegExp(`^${s.split(/(\*\*\/|\*\*|\*|\?)/).map((t) => GLOB[t] ?? esc(t)).join("")}$`);
 
 function ignorer(text: string | null) {
   const rules = (text ?? "")
@@ -25,7 +27,7 @@ function ignorer(text: string | null) {
       const dirOnly = l.endsWith("/");
       const s = dirOnly ? l.slice(0, -1) : l;
       const anchored = s.includes("/");
-      const re = new RegExp(`^${s.replace(/^\//, "").split("*").map(esc).join("[^/]*")}$`);
+      const re = globRe(s.replace(/^\//, ""));
       return { dirOnly, anchored, re };
     });
   return (rel: string, isDir: boolean) =>
@@ -34,8 +36,14 @@ function ignorer(text: string | null) {
 
 const MEMORY: Record<string, Layer> = { "CLAUDE.md": "project-shared", "CLAUDE.local.md": "project-local" };
 
+const walked = new WeakMap<Host, Map<string, { path: string; layer: Layer }[]>>();
+
 // Gitignore applies to the walk only: settings.local.json and CLAUDE.local.md are normally gitignored but still config.
-export async function projectFiles(host: Host, root: string): Promise<{ path: string; layer: Layer }[]> {
+// lazy: with rescan false the last walk is reused, so a new nested CLAUDE.md shows up on the next refresh, not the next tick
+export async function projectFiles(host: Host, root: string, rescan = true): Promise<{ path: string; layer: Layer }[]> {
+  const cache = walked.get(host) ?? walked.set(host, new Map()).get(host)!;
+  const hit = cache.get(root);
+  if (!rescan && hit) return hit;
   const out = new Map<string, Layer>([
     [`${root}/.claude/settings.json`, "project-shared"],
     [`${root}/.claude/settings.local.json`, "project-local"],
@@ -54,5 +62,7 @@ export async function projectFiles(host: Host, root: string): Promise<{ path: st
     }
   };
   await walk(root, "");
-  return [...out].map(([path, layer]) => ({ path, layer }));
+  const files = [...out].map(([path, layer]) => ({ path, layer }));
+  cache.set(root, files);
+  return files;
 }

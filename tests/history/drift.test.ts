@@ -153,3 +153,15 @@ describe("detectDrift", () => {
     expect(e?.files.map((f) => [f.keyPath, f.after])).toEqual([[key, null]]);
   });
 });
+
+describe("scope", () => {
+  it("does not record a deleted file that is no longer tracked", async () => {
+    const P = "/work/p/CLAUDE.md";
+    const { host, store } = await setup({ [P]: "x" });
+    await store.append({ source: "baseline", files: [{ path: P, before: null, after: await store.put("x") }] });
+    host.files.delete(P);
+    const scope = { tracks: (p: string) => !p.startsWith("/work/p/") };
+    expect(await detectDrift(host, store, [], { scope })).toBeNull();
+    expect(await detectDrift(host, store, [])).toMatchObject({ files: [{ path: P, after: null }] });
+  });
+});

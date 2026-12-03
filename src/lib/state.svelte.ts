@@ -164,7 +164,7 @@ export class App {
       );
       const { maxAgeDays, maxEntries } = this.prefs.retention;
       if (maxAgeDays || maxEntries) await this.guard("History pruning", () => this.store.prune(this.prefs.retention), 0);
-      if (based) await this.guard("Change tracking", () => detectDrift(this.host, this.store, tracked), null);
+      if (based) await this.guard("Change tracking", () => detectDrift(this.host, this.store, tracked, { scope: this.ctx }), null);
       await this.refresh();
       this.unwatch();
       this.phase = "ready";
@@ -218,7 +218,7 @@ export class App {
       await this.guard("Saving preferences", () => savePrefs(this.host, this.appData, $state.snapshot(this.prefs)), undefined);
       const now = await listTracked(this.host, projects, includeDesktop);
       const based = await this.guard("History baseline", async () => (await trackNewGroups(this.host, this.store, now), true), false);
-      if (based) await this.guard("Change tracking", () => detectDrift(this.host, this.store, now), null);
+      if (based) await this.guard("Change tracking", () => detectDrift(this.host, this.store, now, { scope: this.ctx }), null);
       await this.load();
     });
   }
@@ -236,8 +236,8 @@ export class App {
   async tick(): Promise<void> {
     if (this.busy || this.phase !== "ready") return;
     await this.exclusive(async () => {
-      await this.guard("Change tracking", () => detectDrift(this.host, this.store, this.tracked), null);
-      await this.load();
+      await this.guard("Change tracking", () => detectDrift(this.host, this.store, this.tracked, { scope: this.ctx }), null);
+      await this.load(false);
     });
   }
 
@@ -245,9 +245,9 @@ export class App {
     return this.exclusive(() => this.load());
   }
 
-  private async load() {
+  private async load(rescan = true) {
     const { projects, includeDesktop, disabledChecks } = this.prefs;
-    const tracked = await this.guard("Config scan", () => listTracked(this.host, projects, includeDesktop), this.tracked);
+    const tracked = await this.guard("Config scan", () => listTracked(this.host, projects, includeDesktop, rescan), this.tracked);
     const model = await this.guard("Config scan", () => buildModel(this.host, tracked), { items: this.items, missingProjects: this.missingProjects });
     const disabled = includeDesktop ? await this.guard("Disabled Desktop servers", () => disabledDesktopServers(this.host), []) : [];
     const items = [...model.items, ...disabled];
