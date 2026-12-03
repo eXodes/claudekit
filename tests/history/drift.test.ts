@@ -142,4 +142,14 @@ describe("detectDrift", () => {
     host.files.delete(CJ);
     expect((await detectDrift(host, store, []))?.files.map((f) => f.after)).toEqual([null]);
   });
+
+  it("reports a deleted dotted-path key with its exact keyPath", async () => {
+    const key = ["projects", "/a/b.c", "mcpServers"];
+    const t: Tracked = { ...cj, keyPaths: [key] };
+    const { host, store } = await setup({ [CJ]: JSON.stringify({ projects: { "/a/b.c": { mcpServers: { a: 1 } } } }) }, [t]);
+    await ensureBaseline(host, store, [t]);
+    host.files.set(CJ, JSON.stringify({ projects: { "/a/b.c": {} } }));
+    const e = await detectDrift(host, store, []);
+    expect(e?.files.map((f) => [f.keyPath, f.after])).toEqual([[key, null]]);
+  });
 });

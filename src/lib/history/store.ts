@@ -5,7 +5,7 @@ export type Source = "baseline" | "editor" | "preferences" | "claude" | "drift" 
 export type FileChange = { path: string; keyPath?: string[]; before: string | null; after: string | null };
 export type Entry = { id: string; ts: number; source: Source; files: FileChange[]; prompt?: string; note?: string };
 
-const stateKey = (path: string, keyPath?: string[]) => (keyPath ? `${path}#${keyPath.join(".")}` : path);
+export const stateKey = (path: string, keyPath?: string[]) => (keyPath ? `${path}#${JSON.stringify(keyPath)}` : path);
 
 export class HistoryStore {
   private constructor(
@@ -69,8 +69,13 @@ export class HistoryStore {
     return Object.entries(this.state)
       .filter(([, h]) => h)
       .map(([k]) => {
-        const i = k.indexOf("#");
-        return i < 0 ? { path: k } : { path: k.slice(0, i), keyPath: k.slice(i + 1).split(".") };
+        for (let i = k.indexOf("#["); i >= 0; i = k.indexOf("#[", i + 1)) {
+          try {
+            const keyPath = JSON.parse(k.slice(i + 1));
+            if (Array.isArray(keyPath)) return { path: k.slice(0, i), keyPath };
+          } catch {}
+        }
+        return { path: k };
       });
   }
 

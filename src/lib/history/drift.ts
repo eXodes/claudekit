@@ -2,7 +2,7 @@ import type { Host } from "../platform/host";
 import { getAt, parseJson } from "../json/keypath";
 import type { Tracked } from "../scan/tracked";
 import { sha256 } from "./hash";
-import type { Entry, FileChange, HistoryStore, Source } from "./store";
+import { stateKey, type Entry, type FileChange, type HistoryStore, type Source } from "./store";
 
 type Unit = { path: string; keyPath?: string[]; content: string | null };
 
@@ -39,17 +39,13 @@ export async function ensureBaseline(host: Host, store: HistoryStore, tracked: T
   return files.length ? store.append({ source: "baseline", files }) : null;
 }
 
-// state keys join keyPath with ".", so a dotted key (e.g. a project path) is ambiguous; match against the parsed tree
-const hasKey = (node: unknown, key: string): boolean =>
-  typeof node === "object" && node !== null && Object.entries(node).some(([k, v]) => k === key || (key.startsWith(`${k}.`) && hasKey(v, key.slice(k.length + 1))));
-
 // units that listTracked no longer returns because the file is gone
 async function missingKnown(host: Host, store: HistoryStore, tracked: Tracked[]): Promise<FileChange[]> {
-  const covered = new Set(tracked.flatMap((t) => (t.keyPaths ? t.keyPaths.map((k) => `${t.path}#${k.join(".")}`) : [t.path])));
+  const covered = new Set(tracked.flatMap((t) => (t.keyPaths ? t.keyPaths.map((k) => stateKey(t.path, k)) : [t.path])));
   const out: FileChange[] = [];
   const parsedCache = new Map<string, unknown | undefined>();
   for (const u of store.knownUnits()) {
-    const key = u.keyPath ? `${u.path}#${u.keyPath.join(".")}` : u.path;
+    const key = stateKey(u.path, u.keyPath);
     if (covered.has(key)) continue;
     const before = store.known(u.path, u.keyPath);
     const text = await host.read(u.path);
@@ -63,7 +59,7 @@ async function missingKnown(host: Host, store: HistoryStore, tracked: Tracked[])
         parsedCache.set(u.path, r.ok ? r.value : undefined);
       }
       const parsed = parsedCache.get(u.path);
-      if (parsed === undefined || hasKey(parsed, u.keyPath.join("."))) continue;
+      if (parsed === undefined || getAt(parsed, u.keyPath) !== undefined) continue;
     }
     out.push({ path: u.path, keyPath: u.keyPath, before, after: null });
   }
