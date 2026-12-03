@@ -9,8 +9,7 @@ const REFERENCE_ONLY = [
   "autoContinueAtUsageLimit", "bashEditDiffEnabled", "dialogExpiry", "feedbackDrafts", "modelPicker",
   "skipAutoPermissionPrompt", "spellcheck", "sshHostCommands", "allowClaudeInChromeWithManagedMcp", "allowedProviders",
   "deniedModels", "enforceAnthropicSignIn", "managedSourcesBehavior", "disableCommandPluginSources", "modelPricing",
-  "claudeInChromeDefaultEnabled", "copyFullResponse", "copyOnSelect", "defaultToAgentsView", "leftArrowOpensAgents",
-  "prStatusFooterEnabled", "keybindingFlavor", "taskOutputMaxChars",
+  "keybindingFlavor", "taskOutputMaxChars",
 ];
 
 export const KNOWN_KEYS: ReadonlySet<string> = new Set([...Object.keys(SETTINGS), ...REFERENCE_ONLY]);

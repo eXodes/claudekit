@@ -179,9 +179,14 @@ export async function buildModel(host: Host, tracked: Tracked[]): Promise<{ item
     }
   }
   const projects = [...new Set(tracked.flatMap((t) => [...(t.project ? [t.project] : []), ...(t.keyPaths ?? []).flatMap((kp) => (kp[0] === "projects" ? [kp[1]] : []))]))];
-  const merged = [...mergeExtensions(items), ...mcpStateItems(items, projects, paths(host.home).claudeJson)];
   const missingProjects: string[] = [];
   for (const p of new Set(tracked.flatMap((t) => (t.project ? [t.project] : []))))
     if (!(await host.stat(p))) missingProjects.push(p);
-  return { items: merged, missingProjects };
+  const cj = paths(host.home).claudeJson;
+  const parsed = tracked.some((t) => t.path === cj) ? parseJson((await readText(host, cj, Infinity)) ?? "") : null;
+  const entries = parsed?.ok ? getAt(parsed.value, ["projects"]) : undefined;
+  const known = new Set(isObj(entries) ? Object.keys(entries).filter((k) => isObj(entries[k])) : []);
+  const live: string[] = [];
+  for (const p of projects) if (!missingProjects.includes(p) && (await host.stat(p))) live.push(p);
+  return { items: [...mergeExtensions(items), ...mcpStateItems(items, live, cj, known)], missingProjects };
 }

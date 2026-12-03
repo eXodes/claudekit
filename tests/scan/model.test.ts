@@ -59,7 +59,8 @@ describe("buildModel", () => {
     cj.projects[APP].disabledMcpServers = ["user-http", "claude.ai Drive", "local-stdio"];
     files[`${H}/.claude.json`] = JSON.stringify(cj);
     files[`${APP}/.claude/settings.local.json`] = JSON.stringify({ disabledMcpjsonServers: ["shared"] });
-    const { items } = await scan(files, [APP, `${H}/work/empty`]);
+    files[`${H}/work/empty/README`] = "x";
+    const { items } = await scan(files, [APP, `${H}/work/empty`, GONE]);
     const st = items.filter((i) => i.kind === "mcp-state");
     expect(st.filter((i) => i.project === APP).map((i) => [i.name, i.value])).toEqual([
       ["local-stdio", { origin: "local", enabled: false }],
@@ -70,8 +71,21 @@ describe("buildModel", () => {
     ]);
     expect(st.find((i) => i.name === "shared")?.file).toBe(`${APP}/.mcp.json`);
     expect(st.find((i) => i.name === "user-http")).toMatchObject({ file: `${H}/.claude.json`, layer: "project-local", disabled: true, readonly: false });
-    expect(st.filter((i) => i.project === `${H}/work/empty`).map((i) => [i.name, i.value])).toEqual([["user-http", { origin: "user", enabled: true }]]);
+    expect(st.filter((i) => i.project === `${H}/work/empty`).map((i) => [i.name, i.value])).toEqual([["user-http", { origin: "user", enabled: true, locked: "Open this project in Claude Code once first" }]]);
+    expect(st.some((i) => i.project === GONE)).toBe(false);
     expect(items.find((i) => i.name === "disabledMcpServers")?.readonly).toBe(true);
+  });
+
+  it("locks .mcp.json servers disabled in shared settings", async () => {
+    const files = homeFiles();
+    files[`${APP}/.mcp.json`] = JSON.stringify({ mcpServers: { shared: {}, other: {} } });
+    files[`${APP}/.claude/settings.json`] = JSON.stringify({ disabledMcpjsonServers: ["shared"] });
+    files[`${APP}/.claude/settings.local.json`] = JSON.stringify({ disabledMcpjsonServers: ["other"] });
+    const st = (await scan(files)).items.filter((i) => i.kind === "mcp-state" && i.file === `${APP}/.mcp.json`);
+    expect(st.map((i) => [i.name, i.value])).toEqual([
+      ["shared", { origin: "project", enabled: false, locked: "Disabled in shared settings" }],
+      ["other", { origin: "project", enabled: false }],
+    ]);
   });
 
   it("marks managed items readonly", async () => {

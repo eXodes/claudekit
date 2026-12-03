@@ -3,7 +3,8 @@
   import { sha256 } from "../lib/history/hash";
   import { getAt } from "../lib/json/keypath";
   import { parseFrontmatter } from "../lib/scan/frontmatter";
-  import { formFields, PINNED, type Field } from "../lib/schema/settings";
+  import { formFields, metaAt, PINNED, rangeError, type Field } from "../lib/schema/settings";
+  import { effective } from "../lib/views/effective";
   import { layerFile, overriddenBy, setFrontmatterKey, targets } from "../lib/views/prefs";
 
   const FIELDS = formFields();
@@ -16,6 +17,7 @@
   let targetId = $state("global");
   const target = $derived((options.find((o) => o.id === targetId) ?? options[0]).target);
   const file = $derived(layerFile(app.host.home, target));
+  const rows = $derived(new Map(app.prefs.projects.map((p) => [p, effective(app.items, p)])));
 
   let drafts = $state<Record<string, string>>({});
   let status = $state<{ ok: boolean; text: string } | null>(null);
@@ -33,9 +35,11 @@
     const t = s.trim();
     if (!t) return { value: undefined };
     if (f.type === "bool") return { value: t === "on" };
-    if (f.type === "int") return /^-?\d+$/.test(t) ? { value: Number(t) } : "Use a whole number";
-    if (f.type === "number") return t !== "" && Number.isFinite(Number(t)) ? { value: Number(t) } : "Use a number";
-    return { value: t };
+    if (f.type === "int" && !/^-?\d+$/.test(t)) return "Use a whole number";
+    if (f.type === "number" && !Number.isFinite(Number(t))) return "Use a number";
+    if (f.type !== "int" && f.type !== "number") return { value: t };
+    const range = rangeError(metaAt(f.key), Number(t));
+    return range ? `${id(f)} must be ${range}` : { value: Number(t) };
   }
 
   async function run(fn: () => Promise<{ ok: true } | { ok: false; reason: string; message: string }>, done: string) {
@@ -105,7 +109,7 @@
   <datalist id="agent-models">{#each AGENT_MODELS as a}<option value={a}></option>{/each}</datalist>
 
   {#snippet row(f: Field)}
-    {@const over = overriddenBy(app.items, target, f.key, app.prefs.projects)}
+    {@const over = overriddenBy(app.items, target, f.key, app.prefs.projects, rows)}
     {@const value = shown(f)}
     <span class="label" title={f.description}><code>{id(f)}</code></span>
     <span class="control">

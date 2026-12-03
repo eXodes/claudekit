@@ -6,6 +6,7 @@ import { pluginUnused } from "../../src/lib/checks/plugin-unused";
 import { settingShadowed } from "../../src/lib/checks/setting-shadowed";
 import { unknownSetting } from "../../src/lib/checks/unknown-setting";
 import { deprecatedSetting } from "../../src/lib/checks/deprecated-setting";
+import { globalConfigSetting } from "../../src/lib/checks/global-config-setting";
 import { invalidJson } from "../../src/lib/checks/invalid-json";
 import type { Item } from "../../src/lib/scan/model";
 import { createMemoryHost } from "../support/memory-host";
@@ -133,6 +134,20 @@ describe("unknown-setting", () => {
       item({ id: "g", kind: "setting", name: "skipWebFetchPreflight" }),
     ], host);
     expect(f.map((x) => [x.itemId, x.severity])).toEqual([["a", "warning"]]);
+  });
+});
+
+describe("global-config-setting", () => {
+  it("notes global config keys set in a settings file only", async () => {
+    const f = await globalConfigSetting.run([
+      item({ id: "a", kind: "setting", name: "diffTool", file: "/Users/exo/.claude/settings.json" }),
+      item({ id: "b", kind: "setting", name: "autoConnectIde", file: "/Users/exo/.claude.json" }),
+      item({ id: "c", kind: "setting", name: "model", file: "/Users/exo/.claude/settings.json" }),
+    ], host);
+    expect(f.map((x) => [x.itemId, x.severity])).toEqual([["a", "info"]]);
+  });
+  it("copyOnSelect in a settings file is unknown", async () => {
+    expect((await unknownSetting.run([item({ id: "a", kind: "setting", name: "copyOnSelect", file: "/Users/exo/.claude/settings.json" })], host)).map((x) => x.itemId)).toEqual(["a"]);
   });
 });
 

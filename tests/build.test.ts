@@ -26,5 +26,6 @@ test("inlines all scripts and styles", () => {
 test("landing has the inline logo and a GitHub link without remote assets", () => {
   expect(html).toContain("https://github.com/eXodes/claudekit");
   expect(html).toContain("View on GitHub");
+  expect(html).toContain("noopener noreferrer");
   expect(html).not.toMatch(/<img[^>]*\ssrc="https?:/);
 });

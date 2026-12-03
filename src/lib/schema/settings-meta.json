@@ -37,6 +37,7 @@
     "cleanupPeriodDays": {
       "type": "integer",
       "default": 30,
+      "minimum": 1,
       "description": "Number of days to retain sessions, orphaned subagent worktrees, tasks, shell snapshots, and backups."
     },
     "env": {
@@ -161,6 +162,8 @@
     },
     "feedbackSurveyRate": {
       "type": "number",
+      "minimum": 0,
+      "maximum": 1,
       "description": "Probability (0–1) that the session quality survey appears when eligible."
     },
     "enableAllProjectMcpServers": {
@@ -513,6 +516,7 @@
     "skillListingMaxDescChars": {
       "type": "integer",
       "default": 1536,
+      "exclusiveMinimum": 0,
       "description": "Per-skill character cap on the combined description and when_to_use text in the skill listing Claude sees each turn."
     },
     "preferredNotifChannel": {
@@ -552,6 +556,8 @@
     "skillListingBudgetFraction": {
       "type": "number",
       "default": 0.01,
+      "maximum": 1,
+      "exclusiveMinimum": 0,
       "description": "Fraction of the model context window reserved for the skill listing sent to Claude (default 0.01 = 1%)."
     },
     "sshConfigs": {
@@ -719,22 +725,26 @@
         "terminal"
       ],
       "default": "auto",
-      "description": "Where to display file diffs when an IDE is connected: \"auto\" (default) opens diffs in the IDE's diff viewer, \"terminal\" keeps them in the terminal."
+      "description": "Where to display file diffs when an IDE is connected: \"auto\" (default) opens diffs in the IDE's diff viewer, \"terminal\" keeps them in the terminal.",
+      "globalConfig": true
     },
     "externalEditorContext": {
       "type": "boolean",
       "default": false,
-      "description": "Prepend Claude's previous response as #-commented context when you open the external editor with Ctrl+G (default: false)."
+      "description": "Prepend Claude's previous response as #-commented context when you open the external editor with Ctrl+G (default: false).",
+      "globalConfig": true
     },
     "autoConnectIde": {
       "type": "boolean",
       "default": false,
-      "description": "Automatically connect to a running IDE when Claude Code starts from an external terminal (default: false)."
+      "description": "Automatically connect to a running IDE when Claude Code starts from an external terminal (default: false).",
+      "globalConfig": true
     },
     "autoInstallIdeExtension": {
       "type": "boolean",
       "default": true,
-      "description": "Automatically install the Claude Code IDE extension when running from a VS Code terminal (default: true)."
+      "description": "Automatically install the Claude Code IDE extension when running from a VS Code terminal (default: true).",
+      "globalConfig": true
     },
     "emojiCompletionEnabled": {
       "type": "boolean",

@@ -389,9 +389,18 @@ describe("project MCP and connector toggles", () => {
     item({ kind: "mcp-state", name, layer: "project-local", project: PRJ, file: origin === "project" ? `${PRJ}/.mcp.json` : CJ, value: { origin, enabled } });
   const { projects: _p, ...rest } = JSON.parse(cj({}));
 
-  it("offers the opposite of the current state only", () => {
+  it("offers the opposite of the current state only, and nothing when locked", () => {
     expect(availableActions(state("u", "user", true))).toEqual(["disable"]);
     expect(availableActions(state("claude.ai Gmail", "connector", false))).toEqual(["enable"]);
+    expect(availableActions({ ...state("u", "user", true), value: { origin: "user", enabled: true, locked: "x" } })).toEqual([]);
+  });
+
+  it("refuses to create a projects entry ~/.claude.json does not have", async () => {
+    const text = JSON.stringify({ projects: { "/other": {} } });
+    const { host, ctx } = await open({ [CJ]: text });
+    expect(await runAction(ctx, state("u", "user", true), "disable")).toEqual({ ok: false, reason: "invalid", message: "Open this project in Claude Code once first" });
+    expect(host.files.get(CJ)).toBe(text);
+    expect(await ctx.store.entries()).toHaveLength(0);
   });
 
   it("disable adds to disabledMcpServers, drops from enabledMcpServers and touches nothing else", async () => {

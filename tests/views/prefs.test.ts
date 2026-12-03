@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { effective } from "../../src/lib/views/effective";
 import { layerFile, overriddenBy, setFrontmatterKey, targets } from "../../src/lib/views/prefs";
 import { parseFrontmatter } from "../../src/lib/scan/frontmatter";
 import type { Item } from "../../src/lib/scan/model";
@@ -39,6 +40,11 @@ describe("overriddenBy", () => {
     expect(overriddenBy(items, { layer: "global" }, ["permissions", "defaultMode"], [P])).toEqual(["app (shared)"]);
     expect(overriddenBy(items, { layer: "global" }, ["permissions", "allow"], [P])).toEqual([]);
     expect(overriddenBy(items, { layer: "global" }, ["effortLevel"], [P])).toEqual(["managed policy"]);
+  });
+  it("uses precomputed effective rows when given", () => {
+    const rows = new Map([[P, effective(items, P)]]);
+    expect(overriddenBy(items, { layer: "global" }, ["model"], [P], rows)).toEqual(["app (local)"]);
+    expect(overriddenBy(items, { layer: "global" }, ["model"], [P], new Map([[P, []]]))).toEqual([]);
   });
 });
 

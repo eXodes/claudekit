@@ -31,6 +31,7 @@
     "plugin-unused": "Unused plugin",
     "unknown-setting": "Unknown setting",
     "deprecated-setting": "Deprecated setting",
+    "global-config-setting": "Global config key in settings",
   };
   const label = (id: string) => NAMES[id] ?? id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, " ");
   const posInt = (s: string) => (s.trim() ? (/^\d+$/.test(s.trim()) && Number(s) > 0 ? Number(s) : NaN) : undefined);

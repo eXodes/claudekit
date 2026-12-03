@@ -8,16 +8,41 @@ export type Meta = {
   description?: string;
   deprecated?: true;
   managed?: true;
+  globalConfig?: true;
+  minimum?: number;
+  maximum?: number;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
   properties?: Record<string, Meta>;
 };
 
 export const SETTINGS: Record<string, Meta> = raw.settings as Record<string, Meta>;
+
+// Keys the config reference documents that the schema lacks, where the form needs them.
+const REFERENCE: Record<string, Meta> = {
+  maxEffortLevel: {
+    type: "string",
+    enum: ["low", "medium", "high", "xhigh", "max"],
+    description: "Cap on the effort level; the lowest cap across scopes applies and max means no cap.",
+  },
+};
+const ALL: Record<string, Meta> = { ...SETTINGS, ...REFERENCE };
+export const settingMeta = (key: string): Meta | undefined => (Object.hasOwn(ALL, key) ? ALL[key] : undefined);
 export const ENV_NAMES: ReadonlySet<string> = new Set(raw.env);
 
 export const isSettingsFile = (path: string) => /\/\.claude\/settings(\.local)?\.json$/.test(path);
 
 export const metaAt = (keyPath: string[]): Meta | undefined =>
-  keyPath.length === 1 ? SETTINGS[keyPath[0]] : keyPath.length === 2 ? SETTINGS[keyPath[0]]?.properties?.[keyPath[1]] : undefined;
+  keyPath.length === 1 ? settingMeta(keyPath[0]) : keyPath.length === 2 ? settingMeta(keyPath[0])?.properties?.[keyPath[1]] : undefined;
+
+export function rangeError(m: Meta | undefined, v: unknown): string | null {
+  if (!m || typeof v !== "number") return null;
+  if (m.minimum !== undefined && v < m.minimum) return `at least ${m.minimum}`;
+  if (m.exclusiveMinimum !== undefined && v <= m.exclusiveMinimum) return `more than ${m.exclusiveMinimum}`;
+  if (m.maximum !== undefined && v > m.maximum) return `at most ${m.maximum}`;
+  if (m.exclusiveMaximum !== undefined && v >= m.exclusiveMaximum) return `less than ${m.exclusiveMaximum}`;
+  return null;
+}
 
 const typeOf = (v: unknown) =>
   v === null ? "null" : Array.isArray(v) ? "array" : typeof v === "number" ? (Number.isInteger(v) ? "integer" : "number") : typeof v;
@@ -31,7 +56,8 @@ function check(key: string, m: Meta | undefined, v: unknown): string[] {
   if (types.length && !types.includes(t) && !(t === "integer" && types.includes("number")))
     return [`"${key}" should be ${types.join(" or ")}, not ${t}`];
   if (m.enum && !m.enum.includes(v)) return [`"${key}" should be one of ${m.enum.map(show).join(", ")}`];
-  return [];
+  const range = rangeError(m, v);
+  return range ? [`"${key}" should be ${range}`] : [];
 }
 
 // Schema mismatches for a settings key path ([] means the whole file); advisory only.
@@ -52,12 +78,12 @@ export function settingWarnings(keyPath: string[], value: unknown): string[] {
 export type Field = { key: string[]; type: "text" | "select" | "bool" | "int" | "number"; options?: string[]; suggest?: string[]; description?: string };
 
 export const PINNED = [
-  "model", "effortLevel", "permissions.defaultMode", "alwaysThinkingEnabled", "fastMode", "outputStyle", "language",
+  "model", "effortLevel", "maxEffortLevel", "permissions.defaultMode", "alwaysThinkingEnabled", "fastMode", "outputStyle", "language",
   "theme", "editorMode", "autoUpdatesChannel", "autoMemoryEnabled", "cleanupPeriodDays",
 ];
 
 function field(key: string[], m: Meta): Field | null {
-  if (m.deprecated || m.managed) return null;
+  if (m.deprecated || m.managed || m.globalConfig) return null;
   const types = [m.type ?? []].flat().filter((t) => t !== "null");
   if (types.length !== 1) return null;
   const description = m.description;
@@ -72,7 +98,7 @@ function field(key: string[], m: Meta): Field | null {
 
 // Scalar settings a form can edit; object and array keys stay in the Home editor.
 export function formFields(): Field[] {
-  const all = Object.entries(SETTINGS).flatMap(([k, m]) => {
+  const all = Object.entries(ALL).flatMap(([k, m]) => {
     if (k === "$schema") return [];
     if (k === "permissions") return Object.entries(m.properties ?? {}).flatMap(([n, q]) => field([k, n], q) ?? []);
     return field([k], m) ?? [];

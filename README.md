@@ -79,7 +79,10 @@ Build, then publish `dist/index.html` as an artifact with the `desktop` and `sam
 
 ## Known limitations
 
-- Claude Code MCP servers can be toggled per project only through the `~/.claude.json` enabled and disabled arrays.
+- Claude Code MCP servers can be toggled per project only through the `~/.claude.json` enabled and disabled arrays, and only for projects that already have an entry there (open the project in Claude Code once first).
+- claude.ai connectors appear in a project only after they have been toggled once in `/mcp`.
+- MCP servers provided by plugins are not listed in a project's MCP access.
+- A running Claude Code session can overwrite changes ClaudeKit makes to `~/.claude.json`.
 - A crash during a write may lose one history entry.
 - The probe for the `claude` binary relies on a timeout backstop.
 - A killed `claude` command is reported as a timeout.

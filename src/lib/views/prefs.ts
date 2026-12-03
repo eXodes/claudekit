@@ -1,6 +1,6 @@
 import { getAt } from "../json/keypath";
 import type { Item } from "../scan/model";
-import { effective, type Column } from "./effective";
+import { effective, type Column, type Row } from "./effective";
 
 export type Target = { layer: "global" } | { layer: "project-shared" | "project-local"; project: string };
 
@@ -26,14 +26,15 @@ export function targets(projects: string[]): { id: string; label: string; target
 }
 
 // Labels of layers above the target that set this key, highest first.
-export function overriddenBy(items: Item[], t: Target, keyPath: string[], projects: string[]): string[] {
+// rows caches effective() per project; it is computed on demand when absent.
+export function overriddenBy(items: Item[], t: Target, keyPath: string[], projects: string[], rows?: Map<string, Row[]>): string[] {
   const [key, ...rest] = keyPath;
   const sets = (v: unknown) => getAt(v, rest) !== undefined;
   const out: string[] = [];
   if (items.some((i) => i.layer === "managed" && i.kind === "setting" && i.name === key && sets(i.value))) out.push("managed policy");
   const above = RANK.slice(0, RANK.indexOf(t.layer));
   for (const p of t.layer === "global" ? projects : [t.project]) {
-    const row = effective(items, p).find((r) => r.key === `setting:${key}`);
+    const row = (rows?.get(p) ?? effective(items, p)).find((r) => r.key === `setting:${key}`);
     for (const col of above) {
       const cell = row?.cells[col];
       if (cell && sets(cell.value)) out.push(targetLabel({ layer: col as "project-local" | "project-shared", project: p }));

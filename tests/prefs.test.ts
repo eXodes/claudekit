@@ -13,6 +13,8 @@ describe("prefs", () => {
   it("partial file merges over defaults", async () => {
     const h = createMemoryHost({ [F]: JSON.stringify({ projects: ["/a", "/a", 3, "/b"], driftMs: 5000, claude: { modelTier: "quick" } }) });
     expect(await loadPrefs(h, A)).toEqual({ ...DEFAULT_PREFS, projects: ["/a", "/b"], driftMs: 5000, claude: { modelTier: "quick" } });
+    const home = createMemoryHost({ [F]: JSON.stringify({ projects: ["/Users/exo", "~", "/Users/exo/", "/a"] }) });
+    expect((await loadPrefs(home, A)).projects).toEqual(["/a"]);
   });
 
   it("wrong-typed fields fall back, unknown dropped", async () => {

@@ -23,9 +23,11 @@ function meta(p) {
   if (enums.every(Boolean)) out.enum = [...new Set(enums.flat())];
   else if (enums.some(Boolean)) out.options = [...new Set(enums.filter(Boolean).flat())];
   if ("default" in p) out.default = p.default;
+  for (const k of ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]) if (typeof p[k] === "number") out[k] = p[k];
   const d = short(p.description);
   if (d) out.description = d;
   if (DEPRECATED.test(p.description ?? "")) out.deprecated = true;
+  if ((p.description ?? "").includes("global-config-settings")) out.globalConfig = true;
   if (/^\((Admin\/)?managed settings|^\(Windows managed settings/i.test(p.description ?? "")) out.managed = true;
   return out;
 }

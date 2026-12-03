@@ -1,5 +1,6 @@
 import { parseJson } from "./json/keypath";
 import type { Host } from "./platform/host";
+import { isHome } from "./scan/projects";
 
 export type Prefs = {
   claude: { modelTier: "quick" | "default" | "complex"; model?: string; effort?: "low" | "medium" | "high" };
@@ -54,7 +55,7 @@ export async function loadPrefs(host: Host, appData: string): Promise<Prefs> {
       ...(model !== undefined && { model }),
       ...(effort && { effort }),
     },
-    projects: strs(r.projects, DEFAULT_PREFS.projects),
+    projects: strs(r.projects, DEFAULT_PREFS.projects).filter((p) => !isHome(host.home, p)),
     includeDesktop: typeof r.includeDesktop === "boolean" ? r.includeDesktop : DEFAULT_PREFS.includeDesktop,
     disabledChecks: strs(r.disabledChecks, DEFAULT_PREFS.disabledChecks),
     driftMs: typeof r.driftMs === "number" && Number.isInteger(r.driftMs) && r.driftMs >= 2000 ? r.driftMs : DEFAULT_PREFS.driftMs,

@@ -4,7 +4,7 @@
   import { href } from "../lib/router.svelte";
   import { effective, type Column } from "../lib/views/effective";
   import type { Item } from "../lib/scan/model";
-  import { ENV_NAMES, SETTINGS } from "../lib/schema/settings";
+  import { ENV_NAMES, settingMeta } from "../lib/schema/settings";
 
   let { item, onedit }: { item: Item; onedit: () => void } = $props();
 
@@ -28,7 +28,7 @@
       return [{ project: p, layer: row.winner, itemId: row.cells[row.winner]!.itemId }];
     });
   });
-  const meta = $derived(item.kind === "setting" && item.layer !== "desktop" && Object.hasOwn(SETTINGS, item.name) ? SETTINGS[item.name] : undefined);
+  const meta = $derived(item.kind === "setting" && item.layer !== "desktop" ? settingMeta(item.name) : undefined);
   const customEnv = $derived(
     item.kind === "setting" && item.name === "env" && item.value && typeof item.value === "object" ? Object.keys(item.value).filter((k) => !ENV_NAMES.has(k)) : [],
   );
@@ -109,6 +109,7 @@
   </dl>
 
   {#if item.error}<p class="msg err">{item.error}</p>{/if}
+  {#if item.kind === "mcp-state" && (item.value as { locked?: string }).locked}<p class="msg">{(item.value as { locked: string }).locked}</p>{/if}
   {#each findings as f}
     <p class="msg {f.severity}"><b>{f.check}</b> {f.message}</p>
   {/each}

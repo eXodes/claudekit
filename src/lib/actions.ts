@@ -6,7 +6,7 @@ import { sha256 } from "./history/hash";
 import { detectDrift } from "./history/drift";
 import type { Entry } from "./history/store";
 import type { Item } from "./scan/model";
-import type { McpState } from "./scan/mcp-state";
+import { NOT_OPENED, type McpState } from "./scan/mcp-state";
 import type { Tracked } from "./scan/tracked";
 import { withLock, writeJsonKey, writeText, type Ctx, type WriteResult } from "./write";
 
@@ -65,8 +65,10 @@ export function availableActions(item: Item): Action[] {
       return ["disable", "add", "remove"];
     case "mcp-desktop-disabled":
       return ["enable", "remove"];
-    case "mcp-state":
-      return [(item.value as McpState).enabled ? "disable" : "enable"];
+    case "mcp-state": {
+      const v = item.value as McpState;
+      return v.locked ? [] : [v.enabled ? "disable" : "enable"];
+    }
     default:
       return [];
   }
@@ -233,6 +235,7 @@ async function mcpToggle(ctx: Ctx, project: string, name: string, action: Action
   const file = paths(ctx.host.home).claudeJson;
   const r = await readJson(ctx.host, file);
   if (!r.ok) return r;
+  if (!isObj(getAt(r.value, ["projects", project]))) return fail("invalid", NOT_OPENED);
   const at = (k: string) => ["projects", project, k];
   const [on, off] = action === "enable" ? ["enabledMcpServers", "disabledMcpServers"] : ["disabledMcpServers", "enabledMcpServers"];
   const plan: [string, unknown[], unknown][] = [];
