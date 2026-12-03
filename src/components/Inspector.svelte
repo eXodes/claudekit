@@ -188,9 +188,6 @@
   .desc {
     margin: var(--s2) 0 0;
   }
-  .callout {
-    margin: 0;
-  }
   .src {
     margin: 0;
     color: var(--text-2);
@@ -224,7 +221,6 @@
     display: inline-flex;
     align-items: center;
     gap: var(--s1);
-    text-decoration: none;
   }
   .add {
     display: grid;

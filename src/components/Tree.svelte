@@ -38,7 +38,7 @@
                 <a href={href("home", i.id)} class:sel={i.id === selected} class:off={i.disabled} title={i.file}>
                   <span class="name">{i.name}</span>
                   {#if detail(i, dup)}<span class="detail">{detail(i, dup)}</span>{/if}
-                  {#if severity.get(i.id)}<span class="dot {severity.get(i.id)}" aria-label={severity.get(i.id)}></span>{/if}
+                  {#if severity.get(i.id)}<span class="dot {severity.get(i.id)}" role="img" aria-label={severity.get(i.id)}></span>{/if}
                 </a>
               </li>
             {/each}
@@ -81,11 +81,11 @@
     display: none;
   }
   .group summary::before {
-    content: "\25B8";
+    content: "\25B8" / "";
     font-size: var(--t-xs);
   }
   .group[open] > summary::before {
-    content: "\25BE";
+    content: "\25BE" / "";
   }
   .n {
     margin-left: auto;

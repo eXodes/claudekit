@@ -139,10 +139,10 @@
   }
   .status,
   .callout {
-    margin: 0;
     font-size: var(--t-sm);
   }
   .status {
+    margin: 0;
     color: var(--text-2);
   }
   .row {
