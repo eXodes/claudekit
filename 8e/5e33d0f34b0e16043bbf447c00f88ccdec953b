@@ -1,0 +1,23 @@
+src/app.css
+  s_e3c75621eca225::t_4e6ead6e23f8dd 30,80
+src/components/Overview.svelte
+  s_e3c75621eca225::t_4e6ead6e23f8dd 44,121
+src/components/Sidebar.svelte
+  s_e3c75621eca225::t_4e6ead6e23f8dd 26-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8e5e33d0f34b0e16043bbf447c00f88ccdec953b",
+  "prompts": {},
+  "sessions": {
+    "s_e3c75621eca225": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c153c74e-1a24-45ee-b89d-11364249e2be",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Exo Des <9076458+eXodes@users.noreply.github.com>"
+    }
+  }
+}
