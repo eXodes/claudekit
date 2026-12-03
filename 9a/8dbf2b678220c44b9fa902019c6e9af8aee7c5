@@ -1,0 +1,22 @@
+.claude/settings.json
+  s_2b284000a99fea::t_2fdf5a0ac4a029 1,3-6
+  s_2b284000a99fea::t_077fd7def00029 2
+.gitignore
+  s_2b284000a99fea::t_2fdf5a0ac4a029 8-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9a8dbf2b678220c44b9fa902019c6e9af8aee7c5",
+  "prompts": {},
+  "sessions": {
+    "s_2b284000a99fea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "beb73543-9dc8-4627-9479-dca805a73159",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
