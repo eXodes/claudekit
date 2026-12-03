@@ -7,24 +7,32 @@
   let phase = $state<Offer>("unavailable");
   let canOpen = $state(false);
   let busy = $state(false);
+  let error = $state("");
 
-  const offer = (s: string) => {
+  const offer = (s: string, from: "state" | "action") => {
     if (s === "opened" || s === "cancelled") return;
     phase = s === "available" || s === "installed" ? s : "unavailable";
     canOpen = phase === "installed" && !!desktop?.install.open;
+    error = s === "failed" ? `${from === "action" ? "the install attempt" : "the check"} failed` : "";
+  };
+
+  const fail = (e: unknown) => {
+    phase = "unavailable";
+    canOpen = false;
+    error = e instanceof Error ? e.message : String(e);
   };
 
   $effect(() => {
-    desktop?.install.state().then(offer, () => offer("unavailable"));
+    desktop?.install.state().then((s) => offer(s, "state"), fail);
   });
 
   const act = async () => {
     if (!desktop || busy) return;
     busy = true;
     try {
-      offer(await (canOpen ? desktop.install.open!() : desktop.install.request()));
-    } catch {
-      offer("unavailable");
+      offer(await (canOpen ? desktop.install.open!() : desktop.install.request()), "action");
+    } catch (e) {
+      fail(e);
     } finally {
       busy = false;
     }
@@ -54,8 +62,34 @@
       <p class="note">
         {APP_NAME} works only as an installed app. Install it from the Claude desktop app on macOS.
       </p>
+      {#if error}<p class="note error">Install is unavailable: {error}.</p>{/if}
     {/if}
   </section>
+
+  <div class="preview" aria-hidden="true">
+    <div class="bar"><i></i><i></i><i></i></div>
+    <div class="body">
+      <nav>
+        <b>Home</b><span>Map</span><span>Effective</span><span>Timeline</span><span>Ask Claude</span><span>Preferences</span>
+      </nav>
+      <div class="tree">
+        <em>Global</em>
+        <span class="sel">settings.json</span>
+        <span>hooks</span>
+        <span>CLAUDE.md</span>
+        <em>Projects / my-app</em>
+        <span>settings.local.json</span>
+        <span>MCP servers</span>
+      </div>
+      <div class="inspector">
+        <strong>model</strong>
+        <code>"opus"</code>
+        <small>~/.claude/settings.json</small>
+        <small class="warn">Overridden by my-app</small>
+        <div class="line"></div><div class="line short"></div>
+      </div>
+    </div>
+  </div>
 
   <section>
     <h2>What it does</h2>
@@ -118,6 +152,81 @@
     border: 1px solid #e3dfd3;
     border-radius: 8px;
     background: #fff;
+  }
+  .error {
+    margin-top: 0.5rem;
+    border-color: #e0b4a6;
+    color: #8a3b1f;
+  }
+  .preview {
+    margin: 2rem 0 0;
+    border: 1px solid #e3dfd3;
+    border-radius: 10px;
+    background: #fff;
+    overflow: hidden;
+    font-size: 0.8rem;
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.08);
+  }
+  .bar {
+    display: flex;
+    gap: 6px;
+    padding: 0.5rem 0.75rem;
+    background: #efece2;
+  }
+  .bar i {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #cfc9b8;
+  }
+  .body {
+    display: grid;
+    grid-template-columns: 7rem 1fr 1.2fr;
+    min-height: 11rem;
+  }
+  .body > * {
+    padding: 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  nav {
+    background: #faf9f5;
+    border-right: 1px solid #e3dfd3;
+    color: #6b665c;
+  }
+  nav b {
+    color: #c96442;
+  }
+  .tree {
+    border-right: 1px solid #e3dfd3;
+  }
+  .tree em {
+    font-style: normal;
+    font-weight: 600;
+    color: #6b665c;
+    margin-top: 0.25rem;
+  }
+  .tree span {
+    padding-left: 0.75rem;
+  }
+  .tree .sel {
+    background: #f4e3db;
+    border-radius: 4px;
+  }
+  .inspector small {
+    color: #6b665c;
+  }
+  .inspector .warn {
+    color: #8a3b1f;
+  }
+  .line {
+    height: 6px;
+    border-radius: 3px;
+    background: #e3dfd3;
+  }
+  .line.short {
+    width: 60%;
   }
   .features {
     list-style: none;
