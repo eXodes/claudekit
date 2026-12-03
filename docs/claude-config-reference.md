@@ -32,6 +32,7 @@ Sources: settings, claude-directory, memory, mcp-quickstart, managed-settings, p
 | `~/.claude/remote-settings.json` | Cached server-managed settings | Claude Code | read-only, optional |
 
 Notes:
+- A user-level `~/.claude/settings.local.json` is NOT documented (the local file exists only at project scope). The scanner reads it only if present, read-only, and never creates it. Not in the managed/user/project/local precedence stack.
 - Installing Claude Code creates no settings file. `~/.claude/settings.json` is written when a user setting is saved.
 - `settings.local.json` location in a git repo (v2.1.211+): at the repository root, not the start directory, except outside git, when the repo root is `~`, on Windows, or when ownership checks fail. Older versions left files in the start dir; both are read. Shared `.claude/settings.json` is read from the session's primary working directory only.
 - Watched files hot-reload; most edits apply to a running session.
@@ -167,7 +168,7 @@ Unknown keys: the form must preserve any key it does not model (round-trip uncha
 | `permissionExplainerEnabled` | boolean | removed v2.1.257, no effect | |
 | `teammateDefaultModel` | string or null | removed v2.1.234, no effect | |
 
-Treat these as read-only display in v1 unless Exo wants them in Preferences (they are config, but the write path is `~/.claude.json` key patch, section 9).
+Read-only in v1: show these values but do not write them (they are config, but the only write path is a `~/.claude.json` key patch and that is outside the v1 write scope, section 9.1).
 
 ## 4. Hooks shape
 
@@ -359,18 +360,22 @@ Inspector shows file bodies read-only (spec). Disabling "all skills": deny rule 
 
 Official statement (settings, claude-directory): "Claude Code also keeps a fifth file, `~/.claude.json`, that it writes for itself; you don't need to edit it. It holds your account details, MCP server configurations, per-project state such as trust decisions, and the global config keys that `/config` writes for you." Table entry: "App state, account details, UI toggles, personal MCP servers." Loaded at session start; written back on `/config` changes and project trust. Corrupt file: copied to `~/.claude/backups/.claude.json.corrupted.<ts>`. Concurrent sessions rewrite it frequently (GitHub issue anthropics/claude-code#29036 on Windows describes it as mixed config plus per-tool-call runtime state).
 
-### 9.1 Config keys (track and patch by key path)
+### 9.1 Config keys: read scope vs write scope
 
-| Key path | Status | Source |
-| --- | --- | --- |
-| `mcpServers` (top level) | config: user-scope MCP servers | VERIFIED (mcp-quickstart) |
-| `projects` (object keyed by absolute path) | config: project map used for discovery | VERIFIED (mcp, claude-directory `claude purge`) |
-| `projects["<path>"].mcpServers` | config: local-scope MCP servers | VERIFIED (mcp) |
-| `projects["<path>"].disabledMcpServers` | config: per-project disabled MCP list | VERIFIED (mcp) |
-| `projects["<path>"].enabledMcpServers` | config: per-project opt-in list for default-off built-ins | VERIFIED (mcp) |
-| `projects["<path>"].hasTrustDialogAccepted` | per-project trust decision (security-relevant; display read-only, do not write) | VERIFIED (permissions, mcp) |
-| `autoConnectIde`, `autoInstallIdeExtension`, `claudeInChromeDefaultEnabled`, `copyFullResponse`, `copyOnSelect`, `defaultToAgentsView`, `diffTool`, `externalEditorContext`, `leftArrowOpensAgents`, `prStatusFooterEnabled` | config: global-config keys, section 3.3 | VERIFIED (settings-reference) |
-| `theme`, `verbose` (older versions) | legacy config; applies only when no settings file sets it | VERIFIED (settings-reference, theme/verbose Scope lines) |
+Two separate questions per key path: "verified to exist" (safe to read and track) and "supported to write". Read scope is the whitelist below. Write scope is much narrower.
+
+| Key path | Meaning | Verified to exist (read) | Supported to write |
+| --- | --- | --- | --- |
+| `mcpServers` (top level) | user-scope MCP servers | VERIFIED (mcp-quickstart) | yes, via `claude mcp add|add-json|remove --scope user` (key-path patch only as fallback) |
+| `projects` (object keyed by absolute path) | project map used for discovery | VERIFIED (mcp, claude-directory `claude purge`) | no (read-only; never add or remove project entries) |
+| `projects["<path>"].mcpServers` | local-scope MCP servers | VERIFIED (mcp) | yes, via `claude mcp add|add-json|remove --scope local` run in that project (key-path patch only as fallback) |
+| `projects["<path>"].disabledMcpServers` | per-project disabled MCP list | VERIFIED (mcp) | NO, read-only. Documented as storage only; supported route is the `/mcp` panel (UNVERIFIED as a hand-edit interface) |
+| `projects["<path>"].enabledMcpServers` | per-project opt-in list for default-off built-ins | VERIFIED (mcp) | NO, read-only (same reason) |
+| `projects["<path>"].hasTrustDialogAccepted` | per-project trust decision | VERIFIED (permissions, mcp) | NO, read-only (security-relevant) |
+| `autoConnectIde`, `autoInstallIdeExtension`, `claudeInChromeDefaultEnabled`, `copyFullResponse`, `copyOnSelect`, `defaultToAgentsView`, `diffTool`, `externalEditorContext`, `leftArrowOpensAgents`, `prStatusFooterEnabled` | global-config keys, section 3.3 | VERIFIED (settings-reference) | NO in v1, read-only |
+| `theme`, `verbose` (older versions) | legacy config; applies only when no settings file sets it | VERIFIED (settings-reference Scope lines) | NO; write `theme`/`verbose` in settings files instead |
+
+Write scope summary: `mcpServers` and `projects[path].mcpServers`, through the `claude mcp` CLI. Nothing else in `~/.claude.json` is written by the app in v1.
 
 ### 9.2 Runtime state / account / caches (never version, never display values)
 
@@ -383,7 +388,7 @@ Official only says the file holds "account details" and "per-project state such 
 - Per project runtime: `lastSessionId`, `lastCost`, `lastAPIDuration`, `lastDuration`, `lastTotalInputTokens`, `lastTotalOutputTokens`, `lastLinesAdded`, `lastLinesRemoved`, `exampleFiles`, `hasCompletedProjectOnboarding`, `projectOnboardingSeenCount`, `hasClaudeMdExternalIncludesApproved`, `activeWorktreeSession`. UNVERIFIED.
 - Per project, ambiguous (config-like but legacy): `allowedTools`, `enabledMcpjsonServers`, `disabledMcpjsonServers`, `mcpContextUris`, `dontCrawlDirectory`. UNVERIFIED. The documented home for `enabledMcpjsonServers` / `disabledMcpjsonServers` is settings files (section 3.1); do not write them in `~/.claude.json`.
 
-Recommendation for the app: whitelist exactly the VERIFIED key paths in 9.1; everything else in the file is out of scope and untouched on write (patch-only writes, per spec).
+Recommendation for the app: the 9.1 table is the READ whitelist (what is tracked and shown). The WRITE scope is only `mcpServers` and `projects[path].mcpServers`, via the CLI. Everything else in the file is out of scope and untouched on write (patch-only writes, per spec).
 
 ## 10. Claude Desktop (macOS)
 
@@ -414,7 +419,7 @@ The 3P variant (`Claude-3p`, `configLibrary/`) is a different deployment mode; o
 
 Behaviour: the app reads the file at launch; "completely quit Claude Desktop and restart it" after edits (VERIFIED). The app also rewrites the file when saving preferences (UNVERIFIED), so the file churns: use key-path patches, only touch `mcpServers.<name>`, and recommend the user quits Desktop first. No documented per-server `disabled` flag in this file (a third-party reference says none exists; UNVERIFIED), so disable = remove the entry; keep a stored copy in app history to allow re-enable.
 
-MCP server add/remove/toggle route: edit `mcpServers` (documented as the config mechanism) or the Settings > Developer UI. Names: letters, digits, hyphens, underscores recommended; others cannot be imported into Claude Code (`claude mcp add-from-claude-desktop` rejects them).
+MCP server add/remove route: editing `mcpServers` is the documented config mechanism (VERIFIED), so removing an entry and re-adding it later (with the same JSON) IS a supported edit; the Settings > Developer UI is the alternative. The only UNVERIFIED part is that no `disabled`/`enabled` flag exists, hence "disable" is implemented as remove plus re-add. Quit Desktop before writing. Names: letters, digits, hyphens, underscores recommended; others cannot be imported into Claude Code (`claude mcp add-from-claude-desktop` rejects them).
 
 ### 10.3 Extensions (`.mcpb`, formerly `.dxt`)
 
@@ -435,7 +440,7 @@ Source: https://modelcontextprotocol.io/docs/develop/connect-local-servers, http
 | Agent / command | file | none documented | create/delete file | VERIFIED (files) |
 | MCP (project `.mcp.json`) | file | `enabledMcpjsonServers` / `disabledMcpjsonServers` patch | `claude mcp add|remove --scope project` or edit file | VERIFIED |
 | MCP (user / local) | `~/.claude.json` key paths | `/mcp` UI only (patching `disabledMcpServers` UNVERIFIED) | `claude mcp add|add-json|remove` | VERIFIED CLI; toggle UNVERIFIED |
-| Desktop MCP server | `mcpServers` | remove entry (no flag) | edit `mcpServers`, restart Desktop | file shape VERIFIED, flag absence UNVERIFIED |
+| Desktop MCP server | `mcpServers` | emulate by remove entry and re-add the stored entry (supported edit; no flag known) | edit `mcpServers`, restart Desktop | add/remove/re-add VERIFIED; flag absence UNVERIFIED |
 | Desktop extension | UNVERIFIED shapes | UI only | UI only | read-only in app |
 | Managed policy (any) | yes | no | no | read-only |
 
