@@ -14,6 +14,14 @@ export class HistoryStore {
     private state: Record<string, string | null>,
   ) {}
 
+  private chain: Promise<unknown> = Promise.resolve();
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(fn);
+    this.chain = run.catch(() => {});
+    return run;
+  }
+
   static async open(host: Host, dir: string): Promise<HistoryStore> {
     const raw = await host.read(`${dir}/state.json`);
     let state: Record<string, string | null> = {};
@@ -36,7 +44,11 @@ export class HistoryStore {
     return data;
   }
 
-  async append(e: Omit<Entry, "id" | "ts">): Promise<Entry> {
+  append(e: Omit<Entry, "id" | "ts">): Promise<Entry> {
+    return this.serial(() => this.appendNow(e));
+  }
+
+  private async appendNow(e: Omit<Entry, "id" | "ts">): Promise<Entry> {
     const entry: Entry = { id: crypto.randomUUID(), ts: this.host.now(), ...e };
     const log = (await this.host.read(`${this.dir}/log.jsonl`)) ?? "";
     await this.host.write(`${this.dir}/log.jsonl`, `${log}${JSON.stringify(entry)}\n`);
@@ -53,7 +65,11 @@ export class HistoryStore {
     return this.state[stateKey(path, keyPath)] ?? null;
   }
 
-  async prune(opts: { maxAgeDays?: number; maxEntries?: number }): Promise<number> {
+  prune(opts: { maxAgeDays?: number; maxEntries?: number }): Promise<number> {
+    return this.serial(() => this.pruneNow(opts));
+  }
+
+  private async pruneNow(opts: { maxAgeDays?: number; maxEntries?: number }): Promise<number> {
     const all = await this.load();
     let keep = all;
     if (opts.maxAgeDays !== undefined) {

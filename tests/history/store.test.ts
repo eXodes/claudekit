@@ -90,4 +90,27 @@ describe("HistoryStore", () => {
     await store.prune({ maxAgeDays: 5 });
     expect((await store.entries()).map((e) => e.id)).toEqual([e2.id]);
   });
+
+  it("serializes concurrent appends", async () => {
+    const { store } = await setup();
+    await Promise.all([
+      store.append({ source: "editor", files: [{ path: "/a", before: null, after: "h1" }] }),
+      store.append({ source: "editor", files: [{ path: "/b", before: null, after: "h2" }] }),
+    ]);
+    expect(await store.entries()).toHaveLength(2);
+    expect(store.known("/a")).toBe("h1");
+    expect(store.known("/b")).toBe("h2");
+  });
+
+  it("a failed append does not poison later ones", async () => {
+    const { host, store } = await setup();
+    const write = host.write;
+    host.write = async () => {
+      throw new Error("disk");
+    };
+    await expect(store.append({ source: "editor", files: [] })).rejects.toThrow("disk");
+    host.write = write;
+    await store.append({ source: "editor", files: [] });
+    expect(await store.entries()).toHaveLength(1);
+  });
 });
