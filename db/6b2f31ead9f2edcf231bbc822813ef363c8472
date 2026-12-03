@@ -1,0 +1,19 @@
+docs/superpowers/specs/2026-12-04-ui-revamp-design.md
+  s_e3c75621eca225::t_97d9cfaef1de43 1-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "db6b2f31ead9f2edcf231bbc822813ef363c8472",
+  "prompts": {},
+  "sessions": {
+    "s_e3c75621eca225": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c153c74e-1a24-45ee-b89d-11364249e2be",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Exo Des <9076458+eXodes@users.noreply.github.com>"
+    }
+  }
+}
