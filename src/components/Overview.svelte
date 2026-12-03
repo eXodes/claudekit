@@ -31,11 +31,15 @@
   <div class="page-head">
     {#if o.errors || o.warnings}
       <h1>{plural(o.errors, "error")} · {plural(o.warnings, "warning")}</h1>
+    {:else if app.unavailable.Checks}
+      <h1>Checks didn't run</h1>
     {:else}
       <h1 class="clear"><Icon name="check" size={20} /> All clear</h1>
     {/if}
   </div>
-  {#if !o.errors && !o.warnings}<p class="muted">No errors or warnings in your config.</p>{/if}
+  {#if !o.errors && !o.warnings}
+    <p class="muted">{app.unavailable.Checks ? "See the banner above for why." : "No errors or warnings in your config."}</p>
+  {/if}
 
   {#each o.groups as g (g.check)}
     <section>
@@ -43,7 +47,7 @@
       <ul>
         {#each g.rows as r}
           <li>
-            <span class="dot {r.severity}"></span>
+            <span class="dot {r.severity}" role="img" aria-label={r.severity}></span>
             {#if r.exists}<a class="name" href={href("home", r.itemId)}>{r.name}</a>{:else}<span class="name">{r.name}</span>{/if}
             <span class="muted message">{r.message}</span>
             {#if r.file}<span class="faint path" title={r.file}>{shortPath(r.file, home)}</span>{/if}

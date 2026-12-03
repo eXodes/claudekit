@@ -15,7 +15,6 @@
 
   --accent-100: #f4e3db;
   --accent-200: #ebc5b4;
-  --accent-300: #e0a184;
   --accent-400: #d9774f;
   --accent-500: #c96442;
   --accent-600: #a84f32;
@@ -80,7 +79,7 @@
     --sel-text: var(--text);
     --link: var(--accent-400);
     --text: var(--grey-100);
-    --text-2: var(--grey-400);
+    --text-2: var(--grey-300);
     --text-3: var(--grey-500);
     --accent: var(--accent-400);
     --primary: var(--accent-400);
@@ -107,7 +106,7 @@ body {
   outline-offset: 2px;
 }
 
-:where(button, .button) {
+:where(button) {
   font: inherit;
   padding: var(--s1) var(--s3);
   border: 1px solid var(--line);
@@ -119,7 +118,7 @@ body {
   -webkit-app-region: no-drag;
 }
 /* Base and hover sit at zero specificity: hover wins by order, and any class or component rule beats both. */
-:where(button:hover:not(:disabled), .button:hover) {
+:where(button:hover:not(:disabled)) {
   background: var(--hover);
 }
 button:disabled {
@@ -212,10 +211,6 @@ pre {
 .badge.warn {
   color: var(--warn);
   background: var(--warn-bg);
-}
-.badge.accent {
-  color: var(--accent);
-  background: var(--sel);
 }
 
 .callout {

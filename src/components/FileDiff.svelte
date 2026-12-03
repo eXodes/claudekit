@@ -62,6 +62,9 @@
     background: none;
     padding-left: 0;
   }
+  .toggle:hover:not(:disabled) {
+    background: var(--hover);
+  }
   .chev {
     display: flex;
     color: var(--text-3);

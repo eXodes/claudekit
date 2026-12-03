@@ -123,6 +123,9 @@
     background: var(--sel);
     color: var(--sel-text);
   }
+  a.sel .detail {
+    color: inherit;
+  }
   a.off .name {
     color: var(--text-2);
     text-decoration: line-through;

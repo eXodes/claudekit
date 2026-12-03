@@ -160,9 +160,16 @@
     padding: var(--s2) var(--s5);
     border: 0;
     border-radius: var(--r-md);
-    background: var(--primary);
-    color: var(--on-primary);
+    background: var(--accent-600);
+    color: #fff;
     cursor: pointer;
+  }
+  button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent-600) 85%, #000);
+  }
+  button:focus-visible,
+  .gh:focus-visible {
+    outline-color: var(--accent-600);
   }
   button:disabled {
     cursor: default;

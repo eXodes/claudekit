@@ -170,7 +170,6 @@ Answer in plain text with short paragraphs or simple lists. Refer to items by na
     max-width: 80%;
     padding: var(--s2) var(--s3);
     border-radius: var(--r-md);
-    /* accent-100 in light; dark swaps to the darker selection alias */
     background: var(--sel);
     white-space: pre-wrap;
   }

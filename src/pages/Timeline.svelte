@@ -140,6 +140,9 @@
     background: none;
     padding: var(--s1) 0;
   }
+  .summary:hover:not(:disabled) {
+    background: var(--hover);
+  }
   .chev {
     display: flex;
     color: var(--text-3);

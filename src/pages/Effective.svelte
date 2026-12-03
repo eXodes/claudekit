@@ -50,7 +50,7 @@
             <th scope="row" title={r.key}>{r.key}</th>
             {#each COLS as [col]}
               {@const cell = r.cells[col]}
-              <td class:winner={r.winner === col} class:loser={!!r.winner &&r.winner !== col}>
+              <td class:winner={r.winner === col} class:loser={!!r.winner && r.winner !== col}>
                 {#if cell}
                   <a href={href("home", cell.itemId)} title={fullText(cell.value)} aria-label="{r.key} in {col}{r.winner === col ? ', winning value' : ''}">
                     {truncate(valueText(cell.value), 48)}

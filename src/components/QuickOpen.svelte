@@ -45,7 +45,7 @@
 
 <svelte:window onkeydown={onWindowKey} />
 
-<dialog bind:this={dlg} aria-label="Quick open">
+<dialog bind:this={dlg} aria-label="Quick open" onkeydown={(e) => e.key === "Escape" && e.stopPropagation()}>
   <input
     bind:this={input}
     bind:value={query}
@@ -119,6 +119,9 @@
   li[aria-selected="true"] {
     background: var(--sel);
     color: var(--sel-text);
+  }
+  li[aria-selected="true"] .detail {
+    color: inherit;
   }
   .label {
     flex: 0 1 auto;
