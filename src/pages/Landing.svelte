@@ -1,9 +1,13 @@
 <script lang="ts">
   import { APP_NAME } from "../lib/app";
   import { iconSvg } from "../lib/icon";
+  import { PAGES } from "../lib/router.svelte";
+  import { PAGE_ICON, PAGE_LABEL } from "../lib/views/quickopen";
+  import Icon from "../components/Icon.svelte";
 
   const logo = `data:image/svg+xml,${encodeURIComponent(iconSvg())}`;
   const REPO = "https://github.com/eXodes/claudekit";
+  const NAV = PAGES.map((p) => [PAGE_LABEL[p], PAGE_ICON[p]] as const);
 
   let { desktop }: { desktop: ClaudeDesktop | null } = $props();
 
@@ -43,12 +47,13 @@
   };
 
   const features = [
-    ["Home", "Browse every config item in a layered tree with a source and override inspector."],
+    ["Home", "Open on a health overview of errors and warnings, then browse every config item in a layered tree with a source and override inspector."],
     ["Map", "See how layers, projects, plugins and MCP servers connect in one graph."],
     ["Effective", "Compare what each layer sets and which value wins for a project."],
     ["Timeline", "Review every change, including edits made outside the app, and restore any point in time."],
     ["Ask Claude", "Request reviews or edits in plain language and apply each change as a diff."],
     ["Preferences", "Change common Claude settings through forms that write to the real config files."],
+    ["Quick open", "Press ⌘K to jump to any page or config item."],
   ];
 </script>
 
@@ -74,23 +79,28 @@
     <div class="bar"><i></i><i></i><i></i></div>
     <div class="body">
       <nav>
-        <b>Home</b><span>Map</span><span>Effective</span><span>Timeline</span><span>Ask Claude</span><span>Preferences</span>
+        {#each NAV as [label, icon], i}
+          <span class:active={i === 0}><Icon name={icon} size={14} />{label}{#if i === 0}<b class="count">1</b>{/if}</span>
+        {/each}
+        <small class="hint">⌘K Quick open</small>
       </nav>
       <div class="tree">
         <em>Global</em>
-        <span class="sel">settings.json</span>
-        <span>hooks</span>
+        <span>model</span>
+        <span>hooks <i class="dot err"></i></span>
         <span>CLAUDE.md</span>
-        <em>Projects / my-app</em>
-        <span>settings.local.json</span>
-        <span>MCP servers</span>
+        <em>my-app</em>
+        <span>permissions</span>
+        <span>github <i class="dot warn"></i></span>
       </div>
-      <div class="inspector">
-        <strong>model</strong>
-        <code>"opus"</code>
-        <small>~/.claude/settings.json</small>
-        <small class="warn">Overridden by my-app</small>
-        <div class="line"></div><div class="line short"></div>
+      <div class="overview">
+        <strong>1 error · 2 warnings</strong>
+        <em>Hook script missing</em>
+        <span><i class="dot err"></i>PreToolUse <small>~/.claude/settings.json</small></span>
+        <em>Duplicate MCP server</em>
+        <span><i class="dot warn"></i>github <small>my-app/.mcp.json</small></span>
+        <em>Recent changes</em>
+        <span class="faint">You · 2 min ago · settings.json</span>
       </div>
     </div>
   </div>
@@ -208,52 +218,83 @@
   }
   .body {
     display: grid;
-    grid-template-columns: 7rem 1fr 1.2fr;
-    min-height: 11rem;
+    grid-template-columns: 8.5rem 1fr 1.4fr;
+    min-height: 12rem;
   }
   .body > * {
     padding: var(--s3);
     display: flex;
     flex-direction: column;
     gap: var(--s1);
+    min-width: 0;
+  }
+  .body span {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    white-space: nowrap;
   }
   nav {
-    background: var(--grey-50);
+    background: var(--grey-100);
     border-right: 1px solid var(--grey-200);
-    color: var(--grey-600);
+    color: var(--grey-700);
   }
-  nav b {
-    color: var(--accent-500);
+  nav span {
+    padding: 2px var(--s2);
+    border-radius: var(--r-sm);
   }
-  .tree {
-    border-right: 1px solid var(--grey-200);
+  nav .active {
+    background: var(--accent-100);
+    color: var(--accent-700);
   }
-  .tree em {
+  .count {
+    margin-left: auto;
+    padding: 0 var(--s1);
+    border-radius: 999px;
+    background: #f6dedb;
+    color: #9a2a22;
+    font-size: var(--t-xs);
+  }
+  .hint {
+    margin-top: auto;
+    color: var(--grey-550);
+    font-size: var(--t-xs);
+  }
+  em {
     font-style: normal;
     font-weight: 600;
+    font-size: var(--t-xs);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     color: var(--grey-600);
     margin-top: var(--s1);
   }
   .tree span {
     padding-left: var(--s3);
   }
-  .tree .sel {
-    background: var(--accent-100);
-    border-radius: var(--r-sm);
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
   }
-  .inspector small {
-    color: var(--grey-600);
+  .tree .dot {
+    margin-left: auto;
   }
-  .inspector .warn {
-    color: #8a3b1f;
+  .dot.err {
+    background: #b3261e;
   }
-  .line {
-    height: 6px;
-    border-radius: 999px;
-    background: var(--grey-200);
+  .dot.warn {
+    background: #93600a;
   }
-  .line.short {
-    width: 60%;
+  .overview strong {
+    font-size: var(--t-lg);
+  }
+  .overview small,
+  .faint {
+    color: var(--grey-550);
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .features {
     list-style: none;
