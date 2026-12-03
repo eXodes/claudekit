@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyRestore, planRestore } from "../../src/lib/history/restore";
+import { applyRestore, planRestore, planUndo } from "../../src/lib/history/restore";
 import { HistoryStore } from "../../src/lib/history/store";
 import { sha256 } from "../../src/lib/history/hash";
 import { writeJsonKey, writeText, type Ctx } from "../../src/lib/write";
@@ -217,4 +217,52 @@ it("conflicts when a keyed value changed since the plan", async () => {
   host.files.set(CJ, JSON.stringify({ theme: "blue" }));
   expect(await applyRestore(ctx, plan)).toMatchObject({ ok: false, reason: "conflict" });
   expect(JSON.parse(host.files.get(CJ)!)).toEqual({ theme: "blue" });
+});
+
+describe("planUndo", () => {
+  it("undoing an edit restores the before content and records one restore entry", async () => {
+    const { host, store, ctx } = await setup({ [A]: "one\n", [B]: "b\n" });
+    const e1 = await edit(ctx, A, "two\n");
+    await edit(ctx, B, "b2\n");
+    const plan = await planUndo(ctx, e1.id);
+    expect(plan.changes.map((c) => c.path)).toEqual([A]);
+    expect((await applyRestore(ctx, plan)).ok).toBe(true);
+    expect(host.files.get(A)).toBe("one\n");
+    expect(host.files.get(B)).toBe("b2\n");
+    expect((await store.entries())[0].source).toBe("restore");
+  });
+
+  it("undoing a creation trashes the file", async () => {
+    const { host, store, ctx } = await setup({ [A]: "one\n" });
+    const h = await store.put("new\n");
+    host.files.set(C, "new\n");
+    const e = await store.append({ source: "drift", files: [{ path: C, before: null, after: h }] });
+    const plan = await planUndo(ctx, e.id);
+    expect(plan.changes).toMatchObject([{ path: C, target: null }]);
+    await applyRestore(ctx, plan);
+    expect(host.trashed).toContain(C);
+  });
+
+  it("undoing the first entry's file uses its before side", async () => {
+    const host = createMemoryHost({});
+    const store = await HistoryStore.open(host, "/data");
+    const ctx: Ctx = { host, store };
+    const before = await store.put("old\n");
+    const after = await store.put("new\n");
+    host.files.set(A, "new\n");
+    const e = await store.append({ source: "drift", files: [{ path: A, before, after }] });
+    const plan = await planUndo(ctx, e.id);
+    expect(plan.changes).toMatchObject([{ path: A, current: await sha256("new\n"), target: before }]);
+  });
+
+  it("a file changed since the entry shows its current content, and a stale plan is refused", async () => {
+    const { host, ctx } = await setup({ [A]: "one\n" });
+    const e1 = await edit(ctx, A, "two\n");
+    await edit(ctx, A, "three\n");
+    const plan = await planUndo(ctx, e1.id);
+    expect(plan.changes).toMatchObject([{ path: A, current: await sha256("three\n"), target: await sha256("one\n") }]);
+    host.files.set(A, "outside\n");
+    expect((await applyRestore(ctx, plan)).ok).toBe(false);
+    expect(host.files.get(A)).toBe("outside\n");
+  });
 });

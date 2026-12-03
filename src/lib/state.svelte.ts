@@ -1,7 +1,7 @@
 import { runAction, disabledDesktopServers, type Action, type ActionResult } from "./actions";
 import { runChecks, type Finding } from "./checks";
 import { ensureBaseline, detectDrift } from "./history/drift";
-import { applyRestore, currentContent, planRestore, type RestoreChange, type RestorePlan, type Scope } from "./history/restore";
+import { applyRestore, currentContent, planRestore, planUndo, type RestoreChange, type RestorePlan, type Scope } from "./history/restore";
 import { HistoryStore } from "./history/store";
 import { drawIcon } from "./icon";
 import { createDesktopHost } from "./platform/desktop-host";
@@ -290,6 +290,10 @@ export class App {
 
   planRestore(entryId: string, scope: Scope): Promise<RestorePlan> {
     return planRestore(this.ctx, entryId, scope);
+  }
+
+  planUndo(entryId: string): Promise<RestorePlan> {
+    return planUndo(this.ctx, entryId);
   }
 
   currentText(c: RestoreChange): Promise<string | null> {

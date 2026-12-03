@@ -92,6 +92,9 @@
           {/each}
           <div class="all">
             <button onclick={() => (restoring = { entryId: e.id, scope: "all", title: entryTitle(e) })}>Restore to here</button>
+            {#if e.source !== "baseline"}
+              <button onclick={() => (restoring = { entryId: e.id, scope: "all", title: "Undo this change", undo: true })}>Undo this change</button>
+            {/if}
           </div>
         </div>
       {/if}
@@ -171,6 +174,8 @@
     padding: 0 0 0.4rem 1.4rem;
   }
   .all {
+    display: flex;
+    gap: 0.5rem;
     margin-top: 0.75rem;
   }
 </style>

@@ -80,6 +80,30 @@ export async function planRestore(ctx: Ctx, entryId: string, scope: Scope): Prom
   return { changes };
 }
 
+// Reverts one entry's files and units to their state as of the previous log entry.
+export async function planUndo(ctx: Ctx, entryId: string): Promise<RestorePlan> {
+  const all = (await ctx.store.entries()).reverse();
+  const idx = all.findIndex((e) => e.id === entryId);
+  if (idx < 0) throw new Error(`Unknown history entry ${entryId}`);
+  const entry = all[idx];
+  const changes = new Map<string, RestoreChange>();
+  for (const f of entry.files) {
+    const u: Unit = { path: f.path, ...(f.keyPath ? { keyPath: f.keyPath } : {}) };
+    const key = stateKey(u.path, u.keyPath);
+    if (changes.has(key)) continue;
+    if (idx > 0) {
+      for (const c of (await planRestore(ctx, all[idx - 1].id, u)).changes) changes.set(stateKey(c.path, c.keyPath), c);
+      continue;
+    }
+    const content = await currentContent(ctx, u);
+    const current = await hashOrNull(content);
+    if (current === f.before) continue;
+    const targetContent = f.before === null ? null : await ctx.store.get(f.before);
+    changes.set(key, { ...u, current, target: f.before, touchesSecret: touchesSecret(u, content, targetContent) });
+  }
+  return { changes: [...changes.values()] };
+}
+
 export async function applyRestore(ctx: Ctx, plan: RestorePlan): Promise<WriteResult> {
   const files: FileChange[] = [];
   let failure: Extract<WriteResult, { ok: false }> | null = null;

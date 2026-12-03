@@ -5,7 +5,7 @@
   import type { RestoreChange, RestorePlan, Scope } from "../lib/history/restore";
   import DiffView from "./DiffView.svelte";
 
-  let { entryId, scope, title, onclose }: { entryId: string; scope: Scope; title: string; onclose: () => void } = $props();
+  let { entryId, scope, title, undo = false, onclose }: { entryId: string; scope: Scope; undo?: boolean; title: string; onclose: () => void } = $props();
 
   type Shown = { change: RestoreChange; before: string; after: string };
   let plan = $state.raw<RestorePlan | null>(null);
@@ -18,7 +18,7 @@
   async function load() {
     loadError = "";
     try {
-      const p = await app.planRestore(entryId, scope);
+      const p = await (undo ? app.planUndo(entryId) : app.planRestore(entryId, scope));
       const rows: Shown[] = [];
       for (const change of p.changes)
         rows.push({
