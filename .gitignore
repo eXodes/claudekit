@@ -2,6 +2,7 @@
 !/.gitignore
 !/docs/
 !/schema/
+!/README.md
 !/scripts/
 !/.github/
 !/src/
