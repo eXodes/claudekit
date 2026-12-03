@@ -50,7 +50,7 @@ describe("availableActions", () => {
 
 describe("plugins", () => {
   it("disable runs the scoped CLI and records drift as editor with the command as note", async () => {
-    const cmd = "claude plugin disable 'p@m' --scope user";
+    const cmd = "claude plugin disable --scope user -- 'p@m'";
     const { host, ctx } = await setup({ [GS]: '{"enabledPlugins":{"p@m":true}}\n' });
     const tracked: Tracked[] = [{ path: GS, layer: "global", mode: "json" }];
     await ctx.store.append({ source: "baseline", files: [{ path: GS, before: null, after: await ctx.store.put('{"enabledPlugins":{"p@m":true}}\n') }] });
@@ -69,14 +69,14 @@ describe("plugins", () => {
     const { host, ctx } = await setup({});
     const cwds: (string | undefined)[] = [];
     host.exec = async (c, cwd) => (host.execs.push(c), cwds.push(cwd), { stdout: "", stderr: "", code: 0 });
-    await runAction(ctx, plugin("project-shared", false, PRJ), "enable");
-    await runAction(ctx, plugin("project-local", false, PRJ), "enable");
-    expect(host.execs).toEqual(["claude plugin enable 'p@m' --scope project", "claude plugin enable 'p@m' --scope local"]);
+    await runAction(ctx, plugin("project-shared", false, PRJ), "enable", undefined, []);
+    await runAction(ctx, plugin("project-local", false, PRJ), "enable", undefined, []);
+    expect(host.execs).toEqual(["claude plugin enable --scope project -- 'p@m'", "claude plugin enable --scope local -- 'p@m'"]);
     expect(cwds).toEqual([PRJ, PRJ]);
   });
 
   it("non-zero exit fails with stderr and records nothing", async () => {
-    const cmd = "claude plugin enable 'p@m' --scope user";
+    const cmd = "claude plugin enable --scope user -- 'p@m'";
     const { ctx } = await setup({ [GS]: "{}" }, { [cmd]: { stdout: "", stderr: "already enabled", code: 1 } });
     const r = await runAction(ctx, plugin("global", false), "enable", undefined, [{ path: GS, layer: "global", mode: "json" }]);
     expect(r).toEqual({ ok: false, reason: "io", message: "already enabled" });
@@ -85,17 +85,18 @@ describe("plugins", () => {
 
   it("add installs by input.name and remove uninstalls; add without name is invalid", async () => {
     const { host, ctx } = await setup({});
-    expect(await runAction(ctx, plugin("global", true), "add", {})).toMatchObject({ ok: false, reason: "invalid" });
-    await runAction(ctx, plugin("global", true), "add", { name: "q@m" });
-    await runAction(ctx, plugin("global", true), "remove");
-    expect(host.execs).toEqual(["claude plugin install 'q@m' --scope user", "claude plugin uninstall 'p@m' --scope user -y"]);
+    expect(await runAction(ctx, plugin("global", true), "add", {}, [])).toMatchObject({ ok: false, reason: "invalid" });
+    await runAction(ctx, plugin("global", true), "add", { name: "q@m" }, []);
+    await runAction(ctx, plugin("global", true), "remove", undefined, []);
+    expect(host.execs).toEqual(["claude plugin install --scope user -- 'q@m'", "claude plugin uninstall --scope user -y -- 'p@m'"]);
   });
 
   it("shell-quotes names containing a quote and a space", async () => {
     expect(shellQuote("a b'c")).toBe(`'a b'\\''c'`);
     const { host, ctx } = await setup({});
-    await runAction(ctx, plugin("global", true), "add", { name: "x y'; rm -rf ~ #" });
-    expect(host.execs[0]).toBe(`claude plugin install 'x y'\\''; rm -rf ~ #' --scope user`);
+    const r = await runAction(ctx, plugin("global", true), "add", { name: "x y'; rm -rf ~ #" }, []);
+    expect(r).toMatchObject({ ok: false, reason: "invalid" });
+    expect(host.execs).toEqual([]);
   });
 });
 
@@ -149,6 +150,7 @@ describe("project .mcp.json servers", () => {
     const r = await runAction(ctx, srv, "disable");
     expect(r.ok).toBe(true);
     expect(json(host, LS)).toEqual({ enabledMcpjsonServers: ["s2"], disabledMcpjsonServers: ["s1"] });
+    expect(await ctx.store.entries()).toHaveLength(1);
   });
 
   it("enable is the mirror and a no-op when already enabled", async () => {
@@ -160,14 +162,44 @@ describe("project .mcp.json servers", () => {
 
   it("add and remove use the project-scoped CLI with quoted JSON", async () => {
     const { host, ctx } = await setup({});
-    await runAction(ctx, srv, "add", { name: "it's", json: '{"command":"x y"}' });
-    await runAction(ctx, srv, "remove");
-    expect(host.execs).toEqual([`claude mcp add-json 'it'\\''s' '{"command":"x y"}' --scope project`, "claude mcp remove 's1' --scope project"]);
+    await runAction(ctx, srv, "add", { name: "it_s", json: '{"command":"x y\'z"}' }, []);
+    await runAction(ctx, { ...srv, name: "-h" }, "remove", undefined, []);
+    expect(host.execs).toEqual([`claude mcp add-json --scope project -- 'it_s' '{"command":"x y'\\''z"}'`, "claude mcp remove --scope project -- '-h'"]);
+  });
+
+  it("add rejects option-like and quote/space names before running anything", async () => {
+    const { host, ctx } = await setup({});
+    for (const name of ["-h", "--scope", "a b", "it's", ""])
+      expect(await runAction(ctx, srv, "add", { name, json: "{}" }, [])).toMatchObject({ ok: false, reason: "invalid" });
+    expect(host.execs).toEqual([]);
+  });
+
+  it("plugin add rejects leading dash and missing marketplace", async () => {
+    const { host, ctx } = await setup({});
+    for (const name of ["-x@m", "plain"])
+      expect(await runAction(ctx, plugin("global", true), "add", { name }, [])).toMatchObject({ ok: false, reason: "invalid" });
+    expect(host.execs).toEqual([]);
+  });
+
+  it("CLI routes require tracked and run nothing without it", async () => {
+    const { host, ctx } = await setup({});
+    expect(await runAction(ctx, srv, "remove")).toMatchObject({ ok: false, reason: "invalid" });
+    expect(await runAction(ctx, plugin("global", true), "disable")).toMatchObject({ ok: false, reason: "invalid" });
+    expect(host.execs).toEqual([]);
+  });
+
+  it("drift after a CLI run only covers files the command can touch", async () => {
+    const { host, ctx } = await setup({ [GS]: "{}", [`${PRJ}/.mcp.json`]: "{}" });
+    const tr: Tracked[] = [{ path: GS, layer: "global", mode: "json" }, { path: `${PRJ}/.mcp.json`, layer: "project-shared", project: PRJ, mode: "json" }];
+    host.exec = async () => (host.files.set(GS, '{"x":1}'), host.files.set(`${PRJ}/.mcp.json`, '{"y":1}'), { stdout: "", stderr: "", code: 0 });
+    const r = await runAction(ctx, srv, "remove", undefined, tr);
+    expect(r).toMatchObject({ ok: true, entry: { files: [{ path: `${PRJ}/.mcp.json` }] } });
+    expect((r as { entry: { files: unknown[] } }).entry.files).toHaveLength(1);
   });
 
   it("add rejects non-object json", async () => {
     const { ctx } = await setup({});
-    expect(await runAction(ctx, srv, "add", { name: "a", json: "[1]" })).toMatchObject({ ok: false, reason: "invalid" });
+    expect(await runAction(ctx, srv, "add", { name: "a", json: "[1]" }, [])).toMatchObject({ ok: false, reason: "invalid" });
   });
 });
 
@@ -178,9 +210,9 @@ describe("user/local mcp", () => {
     host.exec = async (c, cwd) => (host.execs.push(c), cwds.push(cwd), { stdout: "", stderr: "", code: 0 });
     const user = item({ kind: "mcp", name: "u", file: CJ, keyPath: ["mcpServers", "u"] });
     const local = item({ kind: "mcp", name: "l", layer: "project-local", project: PRJ, file: CJ, keyPath: ["projects", PRJ, "mcpServers", "l"] });
-    await runAction(ctx, user, "remove");
-    await runAction(ctx, local, "remove");
-    expect(host.execs).toEqual(["claude mcp remove 'u' --scope user", "claude mcp remove 'l' --scope local"]);
+    await runAction(ctx, user, "remove", undefined, []);
+    await runAction(ctx, local, "remove", undefined, []);
+    expect(host.execs).toEqual(["claude mcp remove --scope user -- 'u'", "claude mcp remove --scope local -- 'l'"]);
     expect(cwds).toEqual([undefined, PRJ]);
     expect(await runAction(ctx, user, "disable")).toMatchObject({ ok: false, reason: "invalid" });
   });
@@ -213,6 +245,34 @@ describe("desktop mcp", () => {
     expect(await disabledDesktopServers(host)).toEqual([]);
   });
 
+  it("disable refuses to overwrite an existing stash entry", async () => {
+    const { host, ctx } = await setup({ [DC]: cfg, [STASH]: '{"a":{"command":"orig"}}' });
+    const r = await runAction(ctx, live("a", { command: "x" }), "disable");
+    expect(r).toMatchObject({ ok: false, reason: "conflict" });
+    expect(json(host, STASH)).toEqual({ a: { command: "orig" } });
+    expect(json(host, DC).mcpServers.a).toEqual({ command: "x" });
+  });
+
+  it("stash writes go through tmp + rename", async () => {
+    const { host, ctx } = await setup({ [DC]: cfg });
+    const writes: string[] = [];
+    const w = host.write;
+    host.write = async (p, d) => (writes.push(p), w(p, d));
+    await runAction(ctx, live("a", { command: "x" }), "disable");
+    expect(writes).toContain(`${STASH}.tmp`);
+    expect(writes).not.toContain(STASH);
+    expect(host.files.has(`${STASH}.tmp`)).toBe(false);
+  });
+
+  it("a corrupt stash surfaces as one error item and blocks disable", async () => {
+    const { host, ctx } = await setup({ [DC]: cfg, [STASH]: "{oops" });
+    const items = await disabledDesktopServers(host);
+    expect(items).toHaveLength(1);
+    expect(items[0].error).toBeTruthy();
+    expect(availableActions(items[0])).toEqual([]);
+    expect(await runAction(ctx, live("a", { command: "x" }), "disable")).toMatchObject({ ok: false, reason: "io" });
+  });
+
   it("a failed config write rolls the stash back", async () => {
     const { host, ctx } = await setup({ [DC]: cfg });
     const r = await runAction(ctx, live("a", { command: "changed" }), "disable");
@@ -225,7 +285,7 @@ describe("desktop mcp", () => {
     await runAction(ctx, live("a", {}), "add", { name: "n", json: '{"command":"n"}' });
     expect(json(host, DC).mcpServers.n).toEqual({ command: "n" });
     const [d] = await disabledDesktopServers(host);
-    expect(await runAction(ctx, d, "remove")).toEqual({ ok: true, entry: null, message: "Restart Claude Desktop to apply" });
+    expect(await runAction(ctx, d, "remove")).toEqual({ ok: true, entry: null, message: '{"command":"q"}' });
     expect(json(host, STASH)).toEqual({});
   });
 });

@@ -1,11 +1,12 @@
 import { paths } from "./platform/paths";
 import type { Host } from "./platform/host";
-import { getAt, parseJson } from "./json/keypath";
+import { detectFormat, getAt, parseJson, setAt, stringify } from "./json/keypath";
+import { sha256 } from "./history/hash";
 import { detectDrift } from "./history/drift";
 import type { Entry } from "./history/store";
 import type { Item } from "./scan/model";
 import type { Tracked } from "./scan/tracked";
-import { withLock, writeJsonKey, type Ctx, type WriteResult } from "./write";
+import { withLock, writeJsonKey, writeText, type Ctx, type WriteResult } from "./write";
 
 export type Action = "enable" | "disable" | "add" | "remove";
 type Fail = Extract<WriteResult, { ok: false }>;
@@ -78,7 +79,18 @@ async function patch(ctx: Ctx, file: string, keyPath: string[], next: unknown): 
   return writeJsonKey(ctx, file, keyPath, next, getAt(r.value, keyPath), "editor");
 }
 
+const SETTINGS = { user: ".claude/settings.json", project: ".claude/settings.json", local: ".claude/settings.local.json" } as const;
+
+// only files the command can write, so unrelated pending edits are not relabeled as "editor"
+function touched(home: string, kind: "plugin" | "mcp", scope: "user" | "project" | "local", project: string | undefined, tracked: Tracked[]): Tracked[] {
+  const root = scope === "user" ? home : project;
+  const p = paths(home);
+  const set = new Set(kind === "plugin" ? [`${root}/${SETTINGS[scope]}`, `${p.claudeDir}/plugins/installed_plugins.json`] : [scope === "project" ? `${root}/.mcp.json` : p.claudeJson]);
+  return tracked.filter((t) => set.has(t.path));
+}
+
 async function cli(ctx: Ctx, cmd: string, cwd: string | undefined, tracked: Tracked[] | undefined): Promise<ActionResult> {
+  if (!tracked) return fail("invalid", "tracked files are required to record a CLI action");
   let res;
   try {
     res = await ctx.host.exec(cmd, cwd);
@@ -86,13 +98,15 @@ async function cli(ctx: Ctx, cmd: string, cwd: string | undefined, tracked: Trac
     return fail("io", msg(e));
   }
   if (res.code !== 0) return fail("io", res.stderr || res.stdout || `Command exited with ${res.code}: ${cmd}`);
-  if (!tracked) return { ok: true, entry: null };
   try {
     return { ok: true, entry: await detectDrift(ctx.host, ctx.store, tracked, { source: "editor", note: cmd }) };
   } catch (e) {
     return fail("io", msg(e));
   }
 }
+
+const MCP_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
+const PLUGIN_ID = /^[A-Za-z0-9_][\w.-]*@[\w.-]+$/;
 
 const need = (input: Record<string, string> | undefined, key: string) => {
   const v = input?.[key]?.trim();
@@ -135,47 +149,46 @@ async function removeFile(ctx: Ctx, item: Item): Promise<ActionResult> {
 
 async function mcpProject(ctx: Ctx, item: Item, action: Action, input: Record<string, string> | undefined, tracked: Tracked[] | undefined): Promise<ActionResult> {
   const project = item.project!;
-  if (action === "add" || action === "remove") {
-    if (action === "remove") return cli(ctx, `claude mcp remove ${shellQuote(item.name)} --scope project`, project, tracked);
-    const name = need(input, "name");
-    if (!name) return fail("invalid", "input.name is required");
-    const j = mcpJson(input);
-    if ("ok" in j) return j;
-    return cli(ctx, `claude mcp add-json ${shellQuote(name)} ${shellQuote(JSON.stringify(j.json))} --scope project`, project, tracked);
-  }
+  const t = tracked && touched(ctx.host.home, "mcp", "project", project, tracked);
+  if (action === "remove") return cli(ctx, `claude mcp remove --scope project -- ${shellQuote(item.name)}`, project, t);
+  if (action === "add") return mcpAdd(ctx, "project", project, input, t);
   const file = `${project}/.claude/settings.local.json`;
   const [on, off] = action === "enable" ? ["enabledMcpjsonServers", "disabledMcpjsonServers"] : ["disabledMcpjsonServers", "enabledMcpjsonServers"];
-  const r = await readJson(ctx.host, file);
-  if (!r.ok) return r;
+  const text = await ctx.host.read(file);
+  let root: unknown = {};
+  if (text !== null) {
+    const p = parseJson(text);
+    if (!p.ok) return fail("invalid", `Invalid JSON in ${file}: ${p.error}`);
+    root = p.value;
+  }
   const list = (k: string) => {
-    const v = getAt(r.value, [k]);
-    return Array.isArray(v) ? v : undefined;
+    const v = getAt(root, [k]);
+    return Array.isArray(v) ? v : [];
   };
   const [a, b] = [list(on), list(off)];
-  let entry: Entry | null = null;
-  // drop from the opposite list first so a partial failure never leaves the server in both
-  for (const [key, cur, next] of [
-    [off, b, b?.filter((n) => n !== item.name)],
-    [on, a, a?.includes(item.name) ? a : [...(a ?? []), item.name]],
-  ] as const) {
-    if (!next || (cur && cur.length === next.length)) continue;
-    const w = await writeJsonKey(ctx, file, [key], next, getAt(r.value, [key]), "editor");
-    if (!w.ok) return w;
-    entry = w.entry;
-  }
-  return { ok: true, entry };
+  const [na, nb] = [a.includes(item.name) ? a : [...a, item.name], b.filter((n) => n !== item.name)];
+  if (na.length === a.length && nb.length === b.length) return { ok: true, entry: null };
+  let next = setAt(root, [on], na);
+  if (nb.length !== b.length) next = setAt(next, [off], nb);
+  const w = await writeText(ctx, file, stringify(next, text === null ? { indent: "  ", trailingNewline: true } : detectFormat(text)), text === null ? null : await sha256(text), "editor");
+  return w;
+}
+
+function mcpAdd(ctx: Ctx, scope: string, cwd: string | undefined, input: Record<string, string> | undefined, tracked: Tracked[] | undefined): Promise<ActionResult> | ActionResult {
+  const name = need(input, "name");
+  if (!name || !MCP_NAME.test(name)) return fail("invalid", "input.name must match [A-Za-z0-9_-]+ and not start with -");
+  const j = mcpJson(input);
+  if ("ok" in j) return j;
+  return cli(ctx, `claude mcp add-json --scope ${scope} -- ${shellQuote(name)} ${shellQuote(JSON.stringify(j.json))}`, cwd, tracked);
 }
 
 async function mcpCli(ctx: Ctx, item: Item, action: Action, input: Record<string, string> | undefined, tracked: Tracked[] | undefined): Promise<ActionResult> {
   const scope = scopeOf(item)!;
   const cwd = item.project;
-  if (action === "remove") return cli(ctx, `claude mcp remove ${shellQuote(item.name)} --scope ${scope}`, cwd, tracked);
+  const t = tracked && touched(ctx.host.home, "mcp", scope, cwd, tracked);
+  if (action === "remove") return cli(ctx, `claude mcp remove --scope ${scope} -- ${shellQuote(item.name)}`, cwd, t);
   if (action !== "add") return fail("invalid", `${action} is not available for this server`);
-  const name = need(input, "name");
-  if (!name) return fail("invalid", "input.name is required");
-  const j = mcpJson(input);
-  if ("ok" in j) return j;
-  return cli(ctx, `claude mcp add-json ${shellQuote(name)} ${shellQuote(JSON.stringify(j.json))} --scope ${scope}`, cwd, tracked);
+  return mcpAdd(ctx, scope, cwd, input, t);
 }
 
 const stashPath = (host: Host) => `${paths(host.home).appData}/desktop-mcp-disabled.json`;
@@ -187,12 +200,17 @@ async function readStash(host: Host): Promise<{ stash: Record<string, unknown> }
   return p.ok && isObj(p.value) ? { stash: p.value } : fail("io", `${stashPath(host)} is not a JSON object`);
 }
 
-const writeStash = (host: Host, stash: Record<string, unknown>) => host.write(stashPath(host), JSON.stringify(stash, null, 2) + "\n");
+async function writeStash(host: Host, stash: Record<string, unknown>) {
+  const tmp = `${stashPath(host)}.tmp`;
+  await host.write(tmp, JSON.stringify(stash, null, 2) + "\n");
+  await host.rename(tmp, stashPath(host));
+}
 
 export async function disabledDesktopServers(host: Host): Promise<Item[]> {
   const s = await readStash(host);
-  if (!("stash" in s)) return [];
   const file = paths(host.home).desktopConfig;
+  if (!("stash" in s))
+    return [{ id: `desktop::${stashPath(host)}:mcp:disabled-stash`, kind: "mcp", name: "desktop-mcp-disabled.json", layer: "desktop", file: stashPath(host), value: null, readonly: true, error: s.message }];
   return Object.entries(s.stash).map(([name, value]) => ({
     id: `desktop::${file}#mcpServers.${name}:mcp:${name}:disabled`,
     kind: "mcp",
@@ -236,16 +254,15 @@ async function mcpDesktop(ctx: Ctx, item: Item, action: Action, input: Record<st
         }
         delete stash[item.name];
         await writeStash(host, stash);
-        return done(null);
+        return { ok: true, entry: null, message: JSON.stringify(entry) };
       }
       if (action === "disable") {
-        const prev = stash[item.name];
+        if (item.name in stash) return fail("conflict", `${item.name} is already in the disabled list; remove or enable that one first`);
         stash[item.name] = item.value;
         await writeStash(host, stash);
         const w = await writeJsonKey(ctx, file, key, undefined, item.value, "editor");
         if (!w.ok) {
-          if (prev === undefined) delete stash[item.name];
-          else stash[item.name] = prev;
+          delete stash[item.name];
           await writeStash(host, stash);
           return w;
         }
@@ -270,16 +287,16 @@ export async function runAction(
   switch (route(item)) {
     case "plugin": {
       const scope = scopeOf(item)!;
-      const cwd = item.project;
-      let name = item.name;
       const verb = action === "add" ? "install" : action === "remove" ? "uninstall" : action;
+      let name = item.name;
       if (action === "add") {
         const n = need(input, "name");
-        if (!n) return fail("invalid", "input.name is required");
+        if (!n || !PLUGIN_ID.test(n)) return fail("invalid", "input.name must be name@marketplace and not start with -");
         name = n;
       }
       const yes = action === "remove" ? " -y" : "";
-      return cli(ctx, `claude plugin ${verb} ${shellQuote(name)} --scope ${scope}${yes}`, cwd, tracked);
+      const t = tracked && touched(ctx.host.home, "plugin", scope, item.project, tracked);
+      return cli(ctx, `claude plugin ${verb} --scope ${scope}${yes} -- ${shellQuote(name)}`, item.project, t);
     }
     case "file-skill": {
       if (action === "remove") return removeFile(ctx, item);
