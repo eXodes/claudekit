@@ -1,0 +1,47 @@
+src/pages/Ask.svelte
+  s_e3c75621eca225::t_1817571cde68b2 97-98,118,122,144,147,150-151,157-158,161-162,166,171-173,179,186,190-193
+src/pages/Effective.svelte
+  s_e3c75621eca225::t_12d81086f44b9e 22,62-63,73-74,84-85,95,105,113-114,116-117,119-120
+  s_e3c75621eca225::t_4d3433f967907d 53
+src/components/Onboarding.svelte
+  s_e3c75621eca225::t_2a2dce3d211e60 13-15,41,44,46-47,52-53,55,64,66,72,80
+src/components/DiffView.svelte
+  s_e3c75621eca225::t_e63ee6b9913f6c 13-14,17,22
+src/components/RestoreDialog.svelte
+  s_e3c75621eca225::t_e63ee6b9913f6c 68,75-76,93,104-105,107,109,113-118,121,124,128,131,134-135,139
+src/components/ProposalCard.svelte
+  s_e3c75621eca225::t_e63ee6b9913f6c 44,54,58,62,64,75-77,79,84,87,89,94-95,99,109
+src/pages/Map.svelte
+  s_e3c75621eca225::t_cbdec7b94f906e 43,90-91,95,102,115,119,138,143,145,147,151-152
+src/pages/Preferences.svelte
+  s_e3c75621eca225::t_2a2dce3d211e60 6-7,14,17,19-20
+src/app.css
+  s_e3c75621eca225::t_10410355bf0c7a 11
+src/pages/Landing.svelte
+  s_e3c75621eca225::t_44a3f223895d6f 56,129,132,134-135,138,143-144,147-149,152-153,156,160,162-163,171-173,177-178,182-184,187-188,192-194,200,208,211,214-216,219,222,227-228,231,234-235,238,245-246,256,261-263,266,268,271
+  s_e3c75621eca225::t_00872ee56b25a7 131
+src/components/ClaudeSettings.svelte
+  s_e3c75621eca225::t_97d2f9da7c9b8b 129,131,166,172,175-176,180-185,189,194-195,200,205,213,215-216,219,228,232
+src/components/FileDiff.svelte
+  s_e3c75621eca225::t_e63ee6b9913f6c 6,31,38,46,50,58-59,65-72,74,79-80,82-83
+src/pages/Timeline.svelte
+  s_e3c75621eca225::t_b6ff21c8f89526 9,52,65,76-77,111-113,116,118-119,122,125,127-131,136-137,141,143-146,148-149,153,163-164,169,173-174
+src/components/AppPrefs.svelte
+  s_e3c75621eca225::t_0528dcb1ff7593 137,172-173,183,186-187,191-193,202,204,208,210,222,227,234,239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "935a31c17a60d84c3ac9654612dab8e711ec1bf9",
+  "prompts": {},
+  "sessions": {
+    "s_e3c75621eca225": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c153c74e-1a24-45ee-b89d-11364249e2be",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Exo Des <9076458+eXodes@users.noreply.github.com>"
+    }
+  }
+}
