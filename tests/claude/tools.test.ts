@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { keepsSecrets, makeTools, mergeText, sampleOptions, type Proposal, type SampleTool } from "../../src/lib/claude/tools";
+import { keepsSecrets, makeTools, mergeText, sampleOptions, textView, type Proposal, type SampleTool } from "../../src/lib/claude/tools";
 import type { Item } from "../../src/lib/scan/model";
 import type { Finding } from "../../src/lib/checks";
 import { parseFrontmatter } from "../../src/lib/scan/frontmatter";
@@ -182,5 +182,65 @@ describe("unparsed files and secret frontmatter", () => {
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/Edit this file in the editor/);
     expect(onPropose).not.toHaveBeenCalled();
+  });
+});
+
+describe("frontmatter and preview leak paths", () => {
+  const F = "/Users/exo/.claude/agents";
+  const flows = [
+    "---\nname: a\nenv: {DB_PASS: hunter2}\n---\nbody\n",
+    '---\nname: a\nmcpServers: {"x": {"env": {"DB_PASS": "hunter2"}}}\n---\nbody\n',
+    "---\nname: a\nmcpServers: [{env: {DB_PASS: hunter2}}]\n---\nbody\n",
+    "---\nname: a\nmcpServers:\n  - env: {DB_PASS: hunter2}\n---\nbody\n",
+    "---\nname: a\n# connection hunter2\n---\nbody\n",
+  ];
+  const MEM = "/Users/exo/work/app/CLAUDE.md";
+  const MEM_TEXT = "---\nenv:\n  DB: hunter2\n---\n# App\n";
+  const EXT = "/Users/exo/Library/Application Support/Claude/Claude Extensions Settings/ext-a.json";
+  const files: Record<string, string> = { [MEM]: MEM_TEXT, [EXT]: '{"userConfig": {"conn": "hunter2"}}', [S]: JSON.stringify({ model: "sonnet" }) };
+  flows.forEach((t, n) => (files[`${F}/f${n}.md`] = t));
+  const agents = flows.map((_, n) => item({ id: `f${n}`, kind: "agent", name: `f${n}`, file: `${F}/f${n}.md`, value: { frontmatter: {}, body: "body\n" } }));
+  const mem = item({ id: "mem", kind: "memory", name: "CLAUDE.md", file: MEM, layer: "project-shared", value: MEM_TEXT });
+  const ext = item({ id: "ext", kind: "extension", name: "ext-a", file: EXT, layer: "desktop", readonly: true, value: { userConfig: { conn: "hunter2" } } });
+  const bad = item({ id: "bad", kind: "setting", name: "settings.json", file: "/x/settings.json", value: null, error: "invalid-json: x" });
+  const onPropose = vi.fn<(p: Proposal) => void>();
+  const tools = makeTools(() => ({ items: [...agents, mem, ext, bad, MODEL], findings: [], read: async (p: string) => files[p] ?? null }), onPropose, []);
+  const tool = (n: string) => tools.find((t) => t.name === n) as SampleTool;
+
+  it("hides flow collections, nested list maps and comments, and refuses proposals", async () => {
+    for (const a of agents) {
+      const out = (await tool("read_item").execute({ item_id: a.id })) as Record<string, unknown>;
+      expect(JSON.stringify(out), a.id).not.toContain("hunter2");
+      expect(out.text, a.id).toBeUndefined();
+      expect(out.editable, a.id).toBe(false);
+      const r = (await tool("propose_change").execute({ item_id: a.id, new_value: "---\nname: a\n---\nnew\n", reason: "" })) as { ok: boolean };
+      expect(r.ok, a.id).toBe(false);
+    }
+    expect(onPropose).not.toHaveBeenCalled();
+  });
+
+  it("memory previews go through the frontmatter path", async () => {
+    const out = JSON.stringify(await tool("list_items").execute({ kind: "memory" }));
+    expect(out).not.toContain("hunter2");
+    expect(out).toContain(PH);
+  });
+
+  it("reports editable only for what propose_change accepts", async () => {
+    const list = (await tool("list_items").execute({})) as { items: { id: string; editable: boolean }[] };
+    const ed = Object.fromEntries(list.items.map((i) => [i.id, i.editable]));
+    expect(ed).toMatchObject({ bad: false, ext: false, f0: false, mem: false, model: true });
+    expect(((await tool("read_item").execute({ item_id: "bad" })) as { editable: boolean }).editable).toBe(false);
+  });
+
+  it("extension items get a summary and never content", async () => {
+    const out = (await tool("read_item").execute({ item_id: "ext" })) as Record<string, unknown>;
+    expect(out).toMatchObject({ id: "ext", kind: "extension", name: "ext-a", file: EXT, readonly: true, editable: false });
+    expect(JSON.stringify([out, await tool("list_items").execute({ kind: "extension" })])).not.toContain("hunter2");
+  });
+});
+
+describe("textView", () => {
+  it("keeps plain frontmatter as line-redacted text", () => {
+    expect(textView("---\nname: a\ntools: Read, Grep\n---\nbody\n")).toEqual({ ok: true, secret: false, text: "---\nname: a\ntools: Read, Grep\n---\nbody\n" });
   });
 });

@@ -258,3 +258,19 @@ describe("fix round 3", () => {
     expect(Date.now() - t).toBeLessThan(300);
   });
 });
+
+describe("pass, pwd and credential key names", () => {
+  it("redacts DB_PASS, DB_PWD and AWS_CREDENTIALS", () => {
+    expect(redactValue({ DB_PASS: "hunter2", DB_PWD: "hunter2", AWS_CREDENTIALS: "hunter2" })).toEqual({ DB_PASS: R, DB_PWD: R, AWS_CREDENTIALS: R });
+    expect(redactText("DB_PASS=hunter2\nrun --db-pwd hunter2")).toBe(`DB_PASS=${R}\nrun --db-pwd ${R}`);
+    expect(isSecretPath(["AWS_CREDENTIALS"])).toBe(true);
+  });
+  it("leaves passive alone and still redacts password", () => {
+    expect(redactValue({ passive: "yes", password: "hunter2" })).toEqual({ passive: "yes", password: R });
+    expect(isSecretPath(["passiveMode"])).toBe(false);
+  });
+  it("collateral: names containing pass are treated as secret", () => {
+    expect(isSecretPath(["bypassPermissions"])).toBe(true);
+    expect(redactValue({ compass: "north" })).toEqual({ compass: R });
+  });
+});
