@@ -1,15 +1,15 @@
 const PH = "‹redacted›";
 const KEY_RE = /token|key|secret|password|auth/i;
 const PREFIX_RE = /(?<![A-Za-z0-9])(?:sk-|sk_live_|rk_live_|ghp_|gho_|github_pat_|xox|AKIA|AIza|glpat-)[A-Za-z0-9_\-]{8,}/g;
-const BEARER_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=\-]{8,}/gi;
+const BEARER_RE = /\bBearer[ \t]+[^\n]+|\bBasic[ \t]+[A-Za-z0-9+\/=]{8,}[^\n]*/gi;
 const USERINFO_RE = /\/\/[^\s\/?#:@]*:[^\s\/?#]*@/g;
 const RAW_USERINFO_RE = /\/\/[A-Za-z0-9_\-]{16,}@/g;
 const QUERY_RE = /([?&])([\w.\-%\[\]]+)=([^&\s#"'<>]+)/g;
-const QV = `"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|["'][^\\n]*`;
-const NAMED_RE = new RegExp(`(?<![\\w.?&\\-])((?:--?)?[A-Za-z_][\\w.\\-]*)=(${QV}|\\S+)`, "g");
-const SPACED_RE = new RegExp(`(?<![\\w.\\-])(--?[A-Za-z][\\w.\\-]*)([ \\t]+)(?!-)(${QV}|\\S+)`, "g");
-const CV = `"(?:\\\\.|[^"\\\\\\n])*"|'(?:\\\\.|[^'\\\\\\n])*'|[^\\n,}]+`;
-const COLON_RE = new RegExp(`(?<![\\w\\-])((["']?)([A-Za-z_][\\w.\\-]*)\\2[ \\t]*:[ \\t]*)(${CV})`, "g");
+const VALUE_RE = /"(?:\\.|[^"\\\n])*"\S*|'(?:\\.|[^'\\\n])*'\S*|[^\n]+/y;
+const NAMED_HEAD = /(?<![\w.?&\-])(?<name>(?:--?)?[A-Za-z_][\w.\-]*)[ \t]*=[ \t]*/g;
+const SPACED_HEAD = /(?<![\w.\-])(?<name>--?[A-Za-z][\w.\-]*)[ \t]+(?=[^-\s])/g;
+const COLON_HEAD = /(?<![\w\-])(["']?)(?<name>[A-Za-z_][\w.\-]*)\1[ \t]*:[ \t]*/g;
+const SCHEME_RE = /^(Bearer|Basic|Token|Digest|Negotiate|NTLM|AWS4-HMAC-SHA256)[ \t]+\S/i;
 const FLAG_RE = /^--?[A-Za-z][\w.\-]*$/;
 const ENVREF_RE = /^\$\{?[A-Z_][A-Z0-9_]*\}?$/;
 
@@ -25,21 +25,35 @@ export function isSecretPath(keyPath: string[], extraPatterns?: string[]): boole
   return keyPath.some((s, i) => (i < keyPath.length - 1 && (s.toLowerCase() === "env" || s.toLowerCase() === "headers")) || isKeyName(s, extraPatterns));
 }
 
-const redactStr = (s: string, extra?: string[]) =>
-  s
+const assign = (s: string, head: RegExp, extra: string[] | undefined, out: (name: string, v: string) => string) => {
+  let r = "";
+  let last = 0;
+  head.lastIndex = 0;
+  for (let m; (m = head.exec(s)); ) {
+    if (!isKeyName(m.groups!.name, extra)) continue;
+    VALUE_RE.lastIndex = head.lastIndex;
+    const v = VALUE_RE.exec(s);
+    if (!v) continue;
+    r += s.slice(last, head.lastIndex) + out(m.groups!.name, v[0]);
+    last = head.lastIndex = VALUE_RE.lastIndex;
+  }
+  return r + s.slice(last);
+};
+
+const redactStr = (s: string, extra?: string[]) => {
+  s = s
     .replace(USERINFO_RE, `//${PH}@`)
     .replace(RAW_USERINFO_RE, `//${PH}@`)
     .replace(PREFIX_RE, PH)
-    .replace(BEARER_RE, `$1 ${PH}`)
-    .replace(QUERY_RE, (m, sep, name) => (isKeyName(name, extra) ? `${sep}${name}=${PH}` : m))
-    .replace(NAMED_RE, (m, name) => (isKeyName(name, extra) ? `${name}=${PH}` : m))
-    .replace(SPACED_RE, (m, name, sp) => (isKeyName(name, extra) ? `${name}${sp}${PH}` : m))
-    .replace(COLON_RE, (m, prefix, _q, name, v: string) => {
-      if (!isKeyName(name, extra)) return m;
-      if (/^["']/.test(v) && v.length > 1 && v.endsWith(v[0])) return `${prefix}${v[0]}${PH}${v[0]}`;
-      const scheme = /auth/i.test(name) && /^([A-Za-z][\w-]*)[ \t]+\S/.exec(v);
-      return scheme ? `${prefix}${scheme[1]} ${PH}` : `${prefix}${PH}`;
-    });
+    .replace(BEARER_RE, (m) => `${m.slice(0, m.search(/[ \t]/))} ${PH}`)
+    .replace(QUERY_RE, (m, sep, name) => (isKeyName(name, extra) ? `${sep}${name}=${PH}` : m));
+  s = assign(s, NAMED_HEAD, extra, () => PH);
+  s = assign(s, SPACED_HEAD, extra, () => PH);
+  return assign(s, COLON_HEAD, extra, (name, v) => {
+    const scheme = /^(proxy-)?authorization$/i.test(name) && SCHEME_RE.exec(v);
+    return scheme ? `${scheme[1]} ${PH}` : PH;
+  });
+};
 
 const isKeyFlag = (v: unknown, extra?: string[]) => typeof v === "string" && FLAG_RE.test(v) && isKeyName(v, extra);
 const isSecretLeaf = (v: unknown) => typeof v === "string" ? v !== "" : typeof v === "number" || typeof v === "bigint";
