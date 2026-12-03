@@ -1,0 +1,113 @@
+import { expandHome, type Host } from "./platform/host";
+import { sha256 } from "./history/hash";
+import type { Entry, HistoryStore, Source } from "./history/store";
+import { detectFormat, getAt, parseJson, setAt, stringify, type Format } from "./json/keypath";
+
+export type Ctx = { host: Host; store: HistoryStore; validate?: (path: string, text: string) => string | null };
+export type WriteResult =
+  | { ok: true; entry: Entry }
+  | { ok: false; reason: "conflict" | "invalid" | "io"; message: string; current?: string };
+type Extra = { prompt?: string };
+type Fail = Extract<WriteResult, { ok: false }>;
+
+const fail = (reason: Fail["reason"], message: string, current?: string): Fail => ({ ok: false, reason, message, current });
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const stable = (v: unknown): string =>
+  v === undefined
+    ? "undefined"
+    : JSON.stringify(v, (_k, x) =>
+        x && typeof x === "object" && !Array.isArray(x)
+          ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+          : x,
+      );
+
+const validate = (ctx: Ctx, path: string, text: string): string | null => {
+  if (path.endsWith(".json")) {
+    const p = parseJson(text);
+    if (!p.ok) return `Invalid JSON: ${p.error}`;
+  }
+  return ctx.validate?.(path, text) ?? null;
+};
+
+async function realPath(host: Host, path: string): Promise<string> {
+  try {
+    return await host.realpath(path);
+  } catch {
+    return expandHome(host.home, path);
+  }
+}
+
+type Plan = { next: string } | Fail;
+
+async function commit(
+  ctx: Ctx,
+  path: string,
+  keyPath: string[] | undefined,
+  source: Source,
+  extra: Extra | undefined,
+  plan: (current: string | null) => Plan | Promise<Plan>,
+): Promise<WriteResult> {
+  const { host, store } = ctx;
+  let tmp: string | null = null;
+  try {
+    const real = await realPath(host, path);
+    const current = await host.read(real);
+    const p = await plan(current);
+    if ("ok" in p) return p;
+    const err = validate(ctx, path, p.next);
+    if (err !== null) return fail("invalid", err);
+    const before = current === null ? null : await store.put(current);
+    const after = await store.put(p.next);
+    tmp = `${real}.claudekit-tmp`;
+    await host.write(tmp, p.next);
+    await host.rename(tmp, real);
+    tmp = null;
+    const entry = await store.append({
+      source,
+      files: [{ path, ...(keyPath ? { keyPath } : {}), before, after }],
+      ...(extra?.prompt !== undefined ? { prompt: extra.prompt } : {}),
+    });
+    return { ok: true, entry };
+  } catch (e) {
+    if (tmp) await host.remove(tmp).catch(() => {});
+    return fail("io", msg(e));
+  }
+}
+
+export function writeText(
+  ctx: Ctx,
+  path: string,
+  next: string,
+  baseHash: string | null,
+  source: Source,
+  extra?: Extra,
+): Promise<WriteResult> {
+  return commit(ctx, path, undefined, source, extra, async (current) => {
+    const hash = current === null ? null : await sha256(current);
+    return hash === baseHash ? { next } : fail("conflict", "File changed on disk", current ?? undefined);
+  });
+}
+
+export function writeJsonKey(
+  ctx: Ctx,
+  path: string,
+  keyPath: string[],
+  next: unknown,
+  baseValue: unknown,
+  source: Source,
+  extra?: Extra,
+): Promise<WriteResult> {
+  return commit(ctx, path, keyPath, source, extra, (current) => {
+    let root: unknown = {};
+    let fmt: Format = { indent: "  ", trailingNewline: true };
+    if (current !== null) {
+      const p = parseJson(current);
+      if (!p.ok) return fail("invalid", `Invalid JSON: ${p.error}`, current);
+      root = p.value;
+      fmt = detectFormat(current);
+    }
+    if (stable(getAt(root, keyPath)) !== stable(baseValue)) return fail("conflict", "Value changed on disk", current ?? undefined);
+    return { next: stringify(setAt(root, keyPath, next), fmt) };
+  });
+}
