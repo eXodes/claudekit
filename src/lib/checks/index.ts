@@ -1,0 +1,22 @@
+import type { Host } from "../platform/host";
+import type { Item } from "../scan/model";
+import { hookMissingScript } from "./hook-missing-script";
+import { invalidJson } from "./invalid-json";
+import { mcpDuplicate } from "./mcp-duplicate";
+import { pluginUnused } from "./plugin-unused";
+import { settingShadowed } from "./setting-shadowed";
+import type { Check, Finding } from "./types";
+import { unknownSetting } from "./unknown-setting";
+
+export type { Check, Finding } from "./types";
+
+export const CHECKS: Check[] = [invalidJson, hookMissingScript, mcpDuplicate, settingShadowed, pluginUnused, unknownSetting];
+
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+export async function runChecks(items: Item[], host: Host, disabled: string[]): Promise<Finding[]> {
+  const off = new Set(disabled);
+  const all: Finding[] = [];
+  for (const c of CHECKS) if (!off.has(c.id)) all.push(...(await c.run(items, host)));
+  return all.sort((a, b) => cmp(a.check, b.check) || cmp(a.itemId, b.itemId));
+}
