@@ -7,7 +7,7 @@ import { stateKey, type FileChange } from "./store";
 
 export type RestoreChange = { path: string; keyPath?: string[]; current: string | null; target: string | null; touchesSecret: boolean };
 export type RestorePlan = { changes: RestoreChange[] };
-type Scope = { path?: string; keyPath?: string[] } | "all";
+export type Scope = { path?: string; keyPath?: string[] } | "all";
 type Unit = { path: string; keyPath?: string[] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -36,7 +36,7 @@ function touchesSecret(u: Unit, current: string | null, target: string | null): 
   return out.some((p) => isSecretPath(p));
 }
 
-async function currentContent(ctx: Ctx, u: Unit): Promise<string | null> {
+export async function currentContent(ctx: Ctx, u: Unit): Promise<string | null> {
   const text = await ctx.host.read(u.path);
   if (!u.keyPath || text === null) return text;
   const p = parseJson(text);

@@ -1,6 +1,7 @@
 import { runAction, disabledDesktopServers, type Action, type ActionResult } from "./actions";
 import { runChecks, type Finding } from "./checks";
 import { ensureBaseline, detectDrift } from "./history/drift";
+import { applyRestore, currentContent, planRestore, type RestoreChange, type RestorePlan, type Scope } from "./history/restore";
 import { HistoryStore } from "./history/store";
 import { drawIcon } from "./icon";
 import { createDesktopHost } from "./platform/desktop-host";
@@ -285,6 +286,25 @@ export class App {
   saveKey(item: Item, value: unknown, baseValue: unknown): Promise<WriteResult> {
     if (!item.keyPath) return Promise.resolve({ ok: false, reason: "invalid", message: "Item has no key path" });
     return this.write(() => writeJsonKey(this.ctx, item.file, item.keyPath!, value, baseValue, "editor"));
+  }
+
+  planRestore(entryId: string, scope: Scope): Promise<RestorePlan> {
+    return planRestore(this.ctx, entryId, scope);
+  }
+
+  currentText(c: RestoreChange): Promise<string | null> {
+    return currentContent(this.ctx, c);
+  }
+
+  // Reloads even on failure: a restore can write some files before it stops.
+  restore(plan: RestorePlan): Promise<WriteResult> {
+    return this.exclusive(async () => {
+      try {
+        return await applyRestore(this.ctx, plan);
+      } finally {
+        await this.load();
+      }
+    });
   }
 
   act(item: Item, action: Action, input?: Record<string, string>): Promise<ActionResult> {

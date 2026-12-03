@@ -5,10 +5,13 @@
   import Landing from "./pages/Landing.svelte";
   import Home from "./pages/Home.svelte";
   import Placeholder from "./pages/Placeholder.svelte";
+  import MapPage from "./pages/Map.svelte";
+  import Effective from "./pages/Effective.svelte";
+  import Timeline from "./pages/Timeline.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import Onboarding from "./components/Onboarding.svelte";
 
-  const TITLES = { map: "Map", effective: "Effective", timeline: "Timeline", ask: "Ask Claude", preferences: "Preferences" };
+  const TITLES = { ask: "Ask Claude", preferences: "Preferences" };
 
   const desktop = getDesktop().then((d) => {
     if (isInstalled(d)) boot(d!);
@@ -37,7 +40,11 @@
               </div>
             {/if}
             <div class="page">
-              {#if route.page === "home"}<Home />{:else}<Placeholder title={TITLES[route.page]} />{/if}
+              {#if route.page === "home"}<Home />
+              {:else if route.page === "map"}<MapPage />
+              {:else if route.page === "effective"}<Effective />
+              {:else if route.page === "timeline"}<Timeline />
+              {:else}<Placeholder title={TITLES[route.page]} />{/if}
             </div>
           </main>
         </div>
