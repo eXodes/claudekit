@@ -7,6 +7,7 @@ const KINDS: [Kind, string][] = [
   ["setting", "Settings"],
   ["hook", "Hooks"],
   ["mcp", "MCP servers"],
+  ["mcp-state", "MCP access"],
   ["plugin", "Plugins"],
   ["agent", "Agents"],
   ["skill", "Skills"],

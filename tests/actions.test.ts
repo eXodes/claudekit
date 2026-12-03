@@ -6,6 +6,8 @@ import type { Item } from "../src/lib/scan/model";
 import type { Tracked } from "../src/lib/scan/tracked";
 import { createMemoryHost } from "./support/memory-host";
 import { CLAUDE_PROBE, claudeBin } from "../src/lib/platform/claude-bin";
+import { trackedScope } from "../src/lib/scan/tracked";
+import { applyRestore, planUndo } from "../src/lib/history/restore";
 
 const H = "/Users/exo";
 const CJ = `${H}/.claude.json`;
@@ -372,5 +374,69 @@ describe("claude CLI", () => {
     const cmd = "claude plugin enable --scope user -- 'p@m'";
     const { ctx } = await setup({}, { [run(cmd)]: { stdout: "", stderr: "zsh: command not found", code: 127 } });
     expect(await runAction(ctx, plugin("global", false), "enable", undefined, [])).toEqual({ ok: false, reason: "io", message: MISSING });
+  });
+});
+
+describe("project MCP and connector toggles", () => {
+  const cj = (proj: Record<string, unknown>) =>
+    JSON.stringify({ numStartups: 3, oauthAccount: { emailAddress: "a@b" }, mcpServers: { u: { command: "u" } }, projects: { [PRJ]: { lastCost: 1, ...proj }, "/other": { disabledMcpServers: ["u"] } } }, null, 2) + "\n";
+  const open = async (files: Record<string, string>) => {
+    const host = createMemoryHost(files);
+    const ctx: Ctx = { host, store: await HistoryStore.open(host, "/app/history"), keyedUnits: trackedScope(H, [PRJ], false).keyedUnits, tracks: trackedScope(H, [PRJ], false).tracks };
+    return { host, ctx };
+  };
+  const state = (name: string, origin: string, enabled: boolean) =>
+    item({ kind: "mcp-state", name, layer: "project-local", project: PRJ, file: origin === "project" ? `${PRJ}/.mcp.json` : CJ, value: { origin, enabled } });
+  const { projects: _p, ...rest } = JSON.parse(cj({}));
+
+  it("offers the opposite of the current state only", () => {
+    expect(availableActions(state("u", "user", true))).toEqual(["disable"]);
+    expect(availableActions(state("claude.ai Gmail", "connector", false))).toEqual(["enable"]);
+  });
+
+  it("disable adds to disabledMcpServers, drops from enabledMcpServers and touches nothing else", async () => {
+    const { host, ctx } = await open({ [CJ]: cj({ enabledMcpServers: ["u", "x"] }) });
+    const r = await runAction(ctx, state("u", "user", true), "disable");
+    expect(r).toMatchObject({ ok: true, entry: { source: "editor" } });
+    const after = json(host, CJ);
+    expect(after.projects[PRJ]).toEqual({ lastCost: 1, enabledMcpServers: ["x"], disabledMcpServers: ["u"] });
+    expect(after.projects["/other"]).toEqual({ disabledMcpServers: ["u"] });
+    const { projects, ...top } = after;
+    expect(top).toEqual(rest);
+    const files = (r as { entry: { files: { keyPath: string[] }[] } }).entry.files.map((f) => f.keyPath);
+    expect(files).toEqual([["projects", PRJ, "disabledMcpServers"], ["projects", PRJ, "enabledMcpServers"]]);
+    expect(host.execs).toEqual([]);
+  });
+
+  it("enable creates enabledMcpServers when missing and clears the disabled entry", async () => {
+    const { host, ctx } = await open({ [CJ]: cj({ disabledMcpServers: ["claude.ai Gmail"] }) });
+    await runAction(ctx, state("claude.ai Gmail", "connector", false), "enable");
+    expect(json(host, CJ).projects[PRJ]).toEqual({ lastCost: 1, disabledMcpServers: [], enabledMcpServers: ["claude.ai Gmail"] });
+    expect(await runAction(ctx, state("claude.ai Gmail", "connector", true), "enable")).toMatchObject({ ok: false, reason: "invalid" });
+  });
+
+  it("is a no-op when already in that state and refuses a non-list value", async () => {
+    const { ctx } = await open({ [CJ]: cj({ disabledMcpServers: ["u"] }) });
+    expect(await runAction(ctx, state("u", "user", true), "disable")).toEqual({ ok: true, entry: null });
+    const bad = await open({ [CJ]: cj({ disabledMcpServers: "u" }) });
+    expect(await runAction(bad.ctx, state("u", "user", true), "disable")).toMatchObject({ ok: false, reason: "invalid" });
+  });
+
+  it("undo restores both arrays", async () => {
+    const before = cj({ enabledMcpServers: ["u"] });
+    const { host, ctx } = await open({ [CJ]: before });
+    const r = await runAction(ctx, state("u", "local", true), "disable");
+    if (!r.ok || !r.entry) throw new Error("toggle failed");
+    const plan = await planUndo(ctx, r.entry.id);
+    expect(plan.changes.map((c) => c.keyPath)).toEqual([["projects", PRJ, "disabledMcpServers"], ["projects", PRJ, "enabledMcpServers"]]);
+    expect((await applyRestore(ctx, plan)).ok).toBe(true);
+    expect(json(host, CJ)).toEqual(JSON.parse(before));
+  });
+
+  it(".mcp.json servers keep the enabledMcpjsonServers route", async () => {
+    const { host, ctx } = await open({ [CJ]: cj({}) });
+    await runAction(ctx, state("shared", "project", true), "disable");
+    expect(json(host, `${PRJ}/.claude/settings.local.json`)).toEqual({ disabledMcpjsonServers: ["shared"] });
+    expect(json(host, CJ)).toEqual(JSON.parse(cj({})));
   });
 });

@@ -2,9 +2,11 @@ import type { Host } from "../platform/host";
 import { expandHome } from "../platform/host";
 import { getAt, parseJson } from "../json/keypath";
 import { parseFrontmatter } from "./frontmatter";
+import { mcpStateItems } from "./mcp-state";
+import { paths } from "../platform/paths";
 import { extensionFiles, MAX_BYTES, readText, type Layer, type Tracked } from "./tracked";
 
-export type Kind = "setting" | "hook" | "mcp" | "plugin" | "skill" | "agent" | "command" | "memory" | "extension";
+export type Kind = "setting" | "hook" | "mcp" | "mcp-state" | "plugin" | "skill" | "agent" | "command" | "memory" | "extension";
 export type Item = {
   id: string; kind: Kind; name: string; layer: Layer; project?: string; file: string;
   keyPath?: string[]; value: unknown; readonly: boolean; fromPlugin?: string; error?: string; disabled?: boolean;
@@ -62,7 +64,7 @@ function jsonItems(c: Ctx, text: string, t: Tracked): Item[] {
       if (v === undefined) return [];
       const key = kp[kp.length - 1];
       const proj = kp[0] === "projects" ? kp[1] : undefined;
-      // only mcpServers is writable in ~/.claude.json (reference 9.1); other whitelisted keys are read-only
+      // only mcpServers is writable in ~/.claude.json (reference 9.1); the enabled/disabled arrays change only through mcp-state actions
       const cc = { ...c, ...(proj ? { layer: "project-local" as Layer, project: proj } : {}), readonly: c.readonly || key !== "mcpServers" };
       return keyItems(cc, key, v, kp.slice(0, -1));
     });
@@ -176,7 +178,8 @@ export async function buildModel(host: Host, tracked: Tracked[]): Promise<{ item
       items.push(mk({ layer: t.layer, project: t.project, file: t.path, readonly: true }, "setting", base(t.path), null, undefined, `read-failed: ${e instanceof Error ? e.message : String(e)}`));
     }
   }
-  const merged = mergeExtensions(items);
+  const projects = [...new Set(tracked.flatMap((t) => [...(t.project ? [t.project] : []), ...(t.keyPaths ?? []).flatMap((kp) => (kp[0] === "projects" ? [kp[1]] : []))]))];
+  const merged = [...mergeExtensions(items), ...mcpStateItems(items, projects, paths(host.home).claudeJson)];
   const missingProjects: string[] = [];
   for (const p of new Set(tracked.flatMap((t) => (t.project ? [t.project] : []))))
     if (!(await host.stat(p))) missingProjects.push(p);

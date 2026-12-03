@@ -336,7 +336,7 @@ Same-name precedence (whole entry from highest source, no field merge): `managed
 | default-off built-ins (e.g. `computer-use`) | `/mcp` toggle | `~/.claude.json` -> `projects[path].enabledMcpServers` |
 | project `.mcp.json` servers | approval prompt, or settings keys | settings `enabledMcpjsonServers`, `disabledMcpjsonServers`, `enableAllProjectMcpServers`; reset with `claude mcp reset-project-choices` |
 
-Claude Code consults only one of `disabledMcpServers` / `enabledMcpServers` per server; entries in the wrong list are ignored. The docs do not publish the full per-project `~/.claude.json` schema for these lists beyond the sentence above, so a key-path patch to them is **UNVERIFIED as a supported route**; the supported route is the `/mcp` panel. For `.mcp.json` servers the settings keys are documented and are the supported route.
+Claude Code consults only one of `disabledMcpServers` / `enabledMcpServers` per server; entries in the wrong list are ignored. The public docs describe these lists as storage only, but Exo (owner) confirmed that projects enable and disable MCP servers and claude.ai connectors through them, so a key-path patch is a **supported route (owner-confirmed)**. ClaudeKit keeps the two arrays consistent: disable adds the name to `disabledMcpServers` and removes it from `enabledMcpServers`, enable does the reverse, missing arrays are created and no other key is touched. A name in both arrays is shown as disabled. For `.mcp.json` servers the settings keys are documented and are the supported route.
 
 ### 7.5 Add / remove
 
@@ -369,13 +369,13 @@ Two separate questions per key path: "verified to exist" (safe to read and track
 | `mcpServers` (top level) | user-scope MCP servers | VERIFIED (mcp-quickstart) | yes, via `claude mcp add\|add-json\|remove --scope user` |
 | `projects` (object keyed by absolute path) | project map used for discovery | VERIFIED (mcp, claude-directory `claude purge`) | no (read-only; never add or remove project entries) |
 | `projects["<path>"].mcpServers` | local-scope MCP servers | VERIFIED (mcp) | yes, via `claude mcp add\|add-json\|remove --scope local` run in that project |
-| `projects["<path>"].disabledMcpServers` | per-project disabled MCP list | VERIFIED (mcp) | NO, read-only. Documented as storage only; supported route is the `/mcp` panel (UNVERIFIED as a hand-edit interface) |
-| `projects["<path>"].enabledMcpServers` | per-project opt-in list for default-off built-ins | VERIFIED (mcp) | NO, read-only (same reason) |
+| `projects["<path>"].disabledMcpServers` | per-project disabled MCP list | VERIFIED (mcp) | yes, owner-confirmed: key-path patch from the project's enable/disable action only (section 7.4) |
+| `projects["<path>"].enabledMcpServers` | per-project enabled MCP list (default-off built-ins, connectors) | VERIFIED (mcp) | yes, owner-confirmed: same action, kept consistent with `disabledMcpServers` |
 | `projects["<path>"].hasTrustDialogAccepted` | per-project trust decision | VERIFIED (permissions, mcp) | NO, read-only (security-relevant) |
 | `autoConnectIde`, `autoInstallIdeExtension`, `claudeInChromeDefaultEnabled`, `copyFullResponse`, `copyOnSelect`, `defaultToAgentsView`, `diffTool`, `externalEditorContext`, `leftArrowOpensAgents`, `prStatusFooterEnabled` | global-config keys, section 3.3 | VERIFIED (settings-reference) | NO in v1, read-only |
 | `theme`, `verbose` (older versions) | legacy config; applies only when no settings file sets it | VERIFIED (settings-reference Scope lines) | NO; write `theme`/`verbose` in settings files instead |
 
-Write scope summary: `mcpServers` and `projects[path].mcpServers`, through the `claude mcp` CLI. Nothing else in `~/.claude.json` is written by the app in v1.
+Write scope summary: `mcpServers` and `projects[path].mcpServers`, through the `claude mcp` CLI, plus `projects[path].enabledMcpServers` / `disabledMcpServers` through a key-path patch from the enable/disable action (owner-confirmed). Nothing else in `~/.claude.json` is written by the app.
 
 ### 9.2 Runtime state / account / caches (never version, never display values)
 
@@ -439,7 +439,7 @@ Source: https://modelcontextprotocol.io/docs/develop/connect-local-servers, http
 | Skill | folder | `skillOverrides` patch | create/delete folder | VERIFIED |
 | Agent / command | file | none documented | create/delete file | VERIFIED (files) |
 | MCP (project `.mcp.json`) | file | `enabledMcpjsonServers` / `disabledMcpjsonServers` patch | `claude mcp add\|remove --scope project` or edit file | VERIFIED |
-| MCP (user / local) | `~/.claude.json` key paths | `/mcp` UI only (patching `disabledMcpServers` UNVERIFIED) | `claude mcp add\|add-json\|remove` | VERIFIED CLI; toggle UNVERIFIED |
+| MCP (user / local) and claude.ai connectors, per project | `~/.claude.json` key paths | patch `projects[path].disabledMcpServers` / `enabledMcpServers` (both kept consistent) | `claude mcp add\|add-json\|remove` (servers only) | VERIFIED CLI; toggle owner-confirmed (Exo) |
 | Desktop MCP server | `mcpServers` | emulate by remove entry and re-add the stored entry (supported edit; no flag known) | edit `mcpServers`, restart Desktop | add/remove/re-add VERIFIED; flag absence UNVERIFIED |
 | Desktop extension | UNVERIFIED shapes | UI only | UI only | read-only in app |
 | Managed policy (any) | yes | no | no | read-only |
@@ -448,7 +448,7 @@ Source: https://modelcontextprotocol.io/docs/develop/connect-local-servers, http
 
 1. schemastore `claude-code-settings.json` not consulted (proxy 403). Key types for the long tail (section 3.2) not captured; `preferredNotifChannel` values unlisted.
 2. `~/.claude.json` runtime key names (9.2) rest on a GitHub issue and community gists; official docs list only categories.
-3. Per-project `disabledMcpServers` / `enabledMcpServers` write route (7.4): documented as storage, but not as a hand-edit interface.
+3. Per-project `disabledMcpServers` / `enabledMcpServers` write route (7.4): documented as storage only; supported per owner confirmation (Exo), not per public docs.
 4. Key-only plugin install (setting `enabledPlugins` without CLI) behaviour: the docs say settings declare, CLI/session fetch. Treat as UNVERIFIED for install; toggling an already-installed plugin via the key is documented.
 5. Desktop: `preferences` and other top-level keys, extension file layout and `isEnabled` flag, remote `url` servers in the Desktop file, `CLAUDE_USER_DATA_DIR`, `chromiumFlags`: third-party only.
 6. Hook per-event payloads and exit codes not captured (hooks page truncated at 100k chars); not needed for the form.

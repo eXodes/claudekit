@@ -18,7 +18,7 @@
   });
 
   const detail = (i: Item, dup: Set<string>) =>
-    [i.detail ?? (dup.has(i.name) ? name(i.file) : ""), i.layer === "project-local" ? "local" : "", i.fromPlugin ?? "", i.disabled ? "disabled" : "", i.error ? "error" : ""]
+    [i.detail ?? (dup.has(i.name) ? name(i.file) : ""), i.layer === "project-local" && i.kind !== "mcp-state" ? "local" : "", i.fromPlugin ?? "", i.disabled ? "disabled" : "", i.error ? "error" : ""]
       .filter(Boolean)
       .join(" · ");
 </script>

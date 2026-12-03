@@ -52,6 +52,28 @@ describe("buildModel", () => {
     for (const n of ["numStartups", "oauthAccount", "lastCost", "lastSessionId", "projects"]) expect(names).not.toContain(n);
   });
 
+  it("lists the MCP servers that apply to each project with their state", async () => {
+    const files = homeFiles();
+    const cj = JSON.parse(files[`${H}/.claude.json`]);
+    cj.projects[APP].enabledMcpServers = ["claude.ai Gmail"];
+    cj.projects[APP].disabledMcpServers = ["user-http", "claude.ai Drive", "local-stdio"];
+    files[`${H}/.claude.json`] = JSON.stringify(cj);
+    files[`${APP}/.claude/settings.local.json`] = JSON.stringify({ disabledMcpjsonServers: ["shared"] });
+    const { items } = await scan(files, [APP, `${H}/work/empty`]);
+    const st = items.filter((i) => i.kind === "mcp-state");
+    expect(st.filter((i) => i.project === APP).map((i) => [i.name, i.value])).toEqual([
+      ["local-stdio", { origin: "local", enabled: false }],
+      ["shared", { origin: "project", enabled: false }],
+      ["user-http", { origin: "user", enabled: false }],
+      ["claude.ai Gmail", { origin: "connector", enabled: true }],
+      ["claude.ai Drive", { origin: "connector", enabled: false }],
+    ]);
+    expect(st.find((i) => i.name === "shared")?.file).toBe(`${APP}/.mcp.json`);
+    expect(st.find((i) => i.name === "user-http")).toMatchObject({ file: `${H}/.claude.json`, layer: "project-local", disabled: true, readonly: false });
+    expect(st.filter((i) => i.project === `${H}/work/empty`).map((i) => [i.name, i.value])).toEqual([["user-http", { origin: "user", enabled: true }]]);
+    expect(items.find((i) => i.name === "disabledMcpServers")?.readonly).toBe(true);
+  });
+
   it("marks managed items readonly", async () => {
     const { items } = await scan();
     const managed = items.filter((i) => i.layer === "managed");

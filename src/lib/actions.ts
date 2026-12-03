@@ -6,6 +6,7 @@ import { sha256 } from "./history/hash";
 import { detectDrift } from "./history/drift";
 import type { Entry } from "./history/store";
 import type { Item } from "./scan/model";
+import type { McpState } from "./scan/mcp-state";
 import type { Tracked } from "./scan/tracked";
 import { withLock, writeJsonKey, writeText, type Ctx, type WriteResult } from "./write";
 
@@ -31,11 +32,13 @@ type Route =
   | "mcp-project"
   | "mcp-cli"
   | "mcp-desktop"
-  | "mcp-desktop-disabled";
+  | "mcp-desktop-disabled"
+  | "mcp-state";
 
 function route(item: Item): Route | null {
   if (item.readonly || item.fromPlugin || item.error) return null;
   const scope = scopeOf(item);
+  if (item.kind === "mcp-state") return item.project && isObj(item.value) ? "mcp-state" : null;
   if (item.kind === "plugin") return scope && item.keyPath?.[item.keyPath.length - 2] === "enabledPlugins" ? "plugin" : null;
   if (item.kind === "skill" && scope) return base(item.file) === "SKILL.md" ? "file-skill" : null;
   if ((item.kind === "agent" || item.kind === "command") && scope) return "file-remove";
@@ -62,6 +65,8 @@ export function availableActions(item: Item): Action[] {
       return ["disable", "add", "remove"];
     case "mcp-desktop-disabled":
       return ["enable", "remove"];
+    case "mcp-state":
+      return [(item.value as McpState).enabled ? "disable" : "enable"];
     default:
       return [];
   }
@@ -222,6 +227,35 @@ async function mcpCli(ctx: Ctx, item: Item, action: Action, input: Record<string
   return mcpAdd(ctx, scope, cwd, input, tracked, t);
 }
 
+// Per-project on/off for user, local and claude.ai connector servers, kept in ~/.claude.json (owner-confirmed route).
+// Both arrays change in one history entry so undo restores them together.
+async function mcpToggle(ctx: Ctx, project: string, name: string, action: Action): Promise<ActionResult> {
+  const file = paths(ctx.host.home).claudeJson;
+  const r = await readJson(ctx.host, file);
+  if (!r.ok) return r;
+  const at = (k: string) => ["projects", project, k];
+  const [on, off] = action === "enable" ? ["enabledMcpServers", "disabledMcpServers"] : ["disabledMcpServers", "enabledMcpServers"];
+  const plan: [string, unknown[], unknown][] = [];
+  for (const k of [on, off]) {
+    const cur = getAt(r.value, at(k));
+    if (cur !== undefined && !Array.isArray(cur)) return fail("invalid", `${at(k).join(".")} in ${file} is not a list`);
+    const list = cur ?? [];
+    if (k === on && !list.includes(name)) plan.push([k, [...list, name], cur]);
+    if (k === off && list.includes(name)) plan.push([k, list.filter((n) => n !== name), cur]);
+  }
+  if (!plan.length) return { ok: true, entry: null };
+  const files = [];
+  for (const [k, next, base] of plan) {
+    const w = await writeJsonKey(ctx, file, at(k), next, base, "editor", { record: false });
+    if (!w.ok) {
+      if (files.length) await ctx.store.append({ source: "editor", files, note: `${action} ${name} in ${project}` });
+      return w;
+    }
+    files.push(w.change);
+  }
+  return { ok: true, entry: await ctx.store.append({ source: "editor", files, note: `${action} ${name} in ${project}` }) };
+}
+
 const stashPath = (host: Host) => `${paths(host.home).appData}/desktop-mcp-disabled.json`;
 
 async function readStash(host: Host): Promise<{ stash: Record<string, unknown> } | Fail> {
@@ -343,6 +377,10 @@ export async function runAction(
     case "mcp-desktop":
     case "mcp-desktop-disabled":
       return mcpDesktop(ctx, item, action, input);
+    case "mcp-state":
+      return (item.value as McpState).origin === "project"
+        ? mcpProject(ctx, { ...item, kind: "mcp" }, action, input, tracked)
+        : mcpToggle(ctx, item.project!, item.name, action);
     default:
       return fail("invalid", "unsupported");
   }
