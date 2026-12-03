@@ -1,3 +1,13 @@
-.superpowers/
+/*
+!/.gitignore
+!/docs/
+!/src/
+!/tests/
+!/index.html
+!/package.json
+!/package-lock.json
+!/*.config.js
+!/*.config.ts
+!/tsconfig*.json
 node_modules
 dist
