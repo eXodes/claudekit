@@ -31,7 +31,7 @@
       {#each s.groups as g (g.label)}
         {@const dup = dupes(g)}
         <details open class="group">
-          <summary>{g.label} <span class="n">{g.items.length}</span></summary>
+          <summary>{g.label} <span class="n faint">{g.items.length}</span></summary>
           <ul>
             {#each g.items as i (i.id)}
               <li>
@@ -53,40 +53,65 @@
 
 <style>
   .tree {
-    padding: 0 0.5rem 1rem;
+    padding: 0 var(--s2) var(--s4);
   }
   summary {
     cursor: default;
-    padding: 0.25rem 0.25rem;
+    padding: var(--s1);
+    font-size: var(--t-xs);
     font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-2);
     list-style-position: inside;
   }
   .group summary {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+    padding-left: var(--s3);
+    font-size: var(--t-md);
     font-weight: 500;
-    color: var(--muted);
-    padding-left: 0.75rem;
+    text-transform: none;
+    letter-spacing: normal;
+    list-style: none;
+  }
+  /* flex needs a drawn marker: the native one vanishes in Chromium and misplaces in WebKit */
+  .group summary::-webkit-details-marker {
+    display: none;
+  }
+  .group summary::before {
+    content: "\25B8";
+    font-size: var(--t-xs);
+  }
+  .group[open] > summary::before {
+    content: "\25BE";
   }
   .n {
+    margin-left: auto;
     font-weight: 400;
-    font-size: 11px;
+    font-size: var(--t-xs);
   }
   .note {
-    margin-left: 0.5rem;
-    font-size: 11px;
+    margin-left: var(--s2);
     font-weight: 500;
+    text-transform: none;
+    letter-spacing: normal;
     color: var(--warn);
   }
   ul {
     list-style: none;
     margin: 0;
-    padding: 0 0 0.25rem;
+    padding: 0 0 var(--s1);
   }
   a {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.15rem 0.5rem 0.15rem 1.9rem;
-    border-radius: 5px;
+    gap: var(--s2);
+    min-height: 28px;
+    box-sizing: border-box;
+    padding: 0 var(--s2) 0 var(--s6);
+    border-radius: var(--r-sm);
     color: var(--text);
     text-decoration: none;
     white-space: nowrap;
@@ -96,9 +121,10 @@
   }
   a.sel {
     background: var(--sel);
+    color: var(--sel-text);
   }
   a.off .name {
-    color: var(--muted);
+    color: var(--text-2);
     text-decoration: line-through;
   }
   .name {
@@ -106,31 +132,20 @@
     text-overflow: ellipsis;
   }
   .detail {
-    font-size: 11px;
-    color: var(--muted);
+    font-size: var(--t-xs);
+    color: var(--text-2);
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .dot {
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
+  a .dot {
     margin-left: auto;
-    background: var(--muted);
-  }
-  .dot.error {
-    background: var(--err);
-  }
-  .dot.warning {
-    background: var(--warn);
   }
   .none {
-    margin: 0 0 0.25rem 1.9rem;
-    color: var(--muted);
+    margin: 0 0 var(--s1) var(--s6);
+    color: var(--text-2);
   }
   .empty {
-    color: var(--muted);
-    padding: 0.5rem;
+    color: var(--text-2);
+    padding: var(--s2);
   }
 </style>

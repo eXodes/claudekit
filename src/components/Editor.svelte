@@ -87,7 +87,7 @@
 
   {#if conflict}
     <div class="conflict">
-      <p>This changed on disk since you opened it. The current content is shown below with your edits as changes.</p>
+      <p class="callout warn">This changed on disk since you opened it. The current content is shown below with your edits as changes.</p>
       <DiffView before={conflictText} after={text} />
       <div class="row">
         <button onclick={() => load(conflict!.current)}>Reload</button>
@@ -98,11 +98,11 @@
 
   {#if loaded}
     <textarea bind:value={text} spellcheck="false" aria-invalid={!!error}></textarea>
-    <p class="status" class:bad={!!error}>{error ?? (text === original ? "No changes" : "Valid")}</p>
-    {#each warnings as w}<p class="status warn">{w}</p>{/each}
+    {#if error}<p class="callout err">{error}</p>{:else}<p class="status">{text === original ? "No changes" : "Valid"}</p>{/if}
+    {#each warnings as w}<p class="callout warn">{w}</p>{/each}
     {#if showDiff && text !== original}<DiffView before={original} after={text} />{/if}
   {/if}
-  {#if failure}<p class="status bad">{failure}</p>{/if}
+  {#if failure}<p class="callout err">{failure}</p>{/if}
 
   <div class="row">
     <button class="primary" onclick={save} disabled={!loaded || saving || !!error || text === original || !!conflict}>Save</button>
@@ -137,16 +137,13 @@
   textarea[aria-invalid="true"] {
     border-color: var(--err);
   }
-  .status {
+  .status,
+  .callout {
     margin: 0;
-    font-size: 12px;
-    color: var(--muted);
+    font-size: var(--t-sm);
   }
-  .status.warn {
-    color: var(--warn);
-  }
-  .status.bad {
-    color: var(--err);
+  .status {
+    color: var(--text-2);
   }
   .row {
     display: flex;
@@ -155,11 +152,5 @@
   .conflict {
     display: grid;
     gap: 0.5rem;
-    padding: 0.75rem;
-    border: 1px solid var(--warn);
-    border-radius: 8px;
-  }
-  .conflict p {
-    margin: 0;
   }
 </style>

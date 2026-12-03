@@ -5,6 +5,7 @@
   import { effective, type Column } from "../lib/views/effective";
   import type { Item } from "../lib/scan/model";
   import { ENV_NAMES, settingMeta } from "../lib/schema/settings";
+  import Icon from "./Icon.svelte";
 
   let { item, onedit }: { item: Item; onedit: () => void } = $props();
 
@@ -75,31 +76,41 @@
 <article>
   <header>
     <h2>{item.name}</h2>
-    <p class="meta">{LAYER[item.layer] ?? item.layer} · {item.kind}{#if item.disabled} · disabled{/if}</p>
+    <p class="meta">
+      <span class="badge">{LAYER[item.layer] ?? item.layer}</span>
+      <span class="badge">{item.kind}</span>
+      {#if item.disabled}<span class="badge warn">disabled</span>{/if}
+    </p>
     {#if meta?.description}<p class="desc">{#if meta.deprecated}<b>Deprecated.</b> {/if}{meta.description}</p>{/if}
   </header>
 
+  {#if item.error}<p class="callout err">{item.error}</p>{/if}
+  {#if item.kind === "mcp-state" && (item.value as { locked?: string }).locked}<p class="callout">{(item.value as { locked: string }).locked}</p>{/if}
+  {#each findings as f}
+    <p class="callout {f.severity === 'error' ? 'err' : f.severity === 'warning' ? 'warn' : ''}"><b>{f.check}</b> {f.message}</p>
+  {/each}
+
   <dl>
-    <dt>File</dt>
+    <dt class="faint">File</dt>
     <dd><code>{item.file}</code></dd>
     {#if item.keyPath}
-      <dt>Key</dt>
+      <dt class="faint">Key</dt>
       <dd><code>{item.keyPath.join(".")}</code></dd>
     {/if}
     {#if item.project}
-      <dt>Project</dt>
+      <dt class="faint">Project</dt>
       <dd>{item.project}</dd>
     {/if}
     {#if customEnv.length}
-      <dt>Custom variables</dt>
+      <dt class="faint">Custom variables</dt>
       <dd>{customEnv.join(", ")}</dd>
     {/if}
     {#if item.fromPlugin}
-      <dt>Provided by</dt>
+      <dt class="faint">Provided by</dt>
       <dd>Plugin {item.fromPlugin}</dd>
     {/if}
     {#if overrides.length}
-      <dt>Overridden by</dt>
+      <dt class="faint">Overridden by</dt>
       <dd>
         {#each overrides as o}
           <a href={href("home", o.itemId)}>{LAYER[o.layer]} in {base(o.project)}</a><br />
@@ -108,21 +119,15 @@
     {/if}
   </dl>
 
-  {#if item.error}<p class="msg err">{item.error}</p>{/if}
-  {#if item.kind === "mcp-state" && (item.value as { locked?: string }).locked}<p class="msg">{(item.value as { locked: string }).locked}</p>{/if}
-  {#each findings as f}
-    <p class="msg {f.severity}"><b>{f.check}</b> {f.message}</p>
-  {/each}
-
   <div class="actions">
-    {#if editable}<button onclick={onedit}>Edit</button>{/if}
+    {#if editable}<button class="primary" onclick={onedit}>Edit</button>{/if}
     {#each actions as a}
       <button onclick={() => run(a)} disabled={busy} class:danger={a === "remove"}>
         {pending === a && needsConfirm(a) ? `Confirm remove ${item.name}` : a[0].toUpperCase() + a.slice(1)}
       </button>
     {/each}
-    <a class="button" href={href("timeline", item.file)}>History</a>
-    <a class="button" href={href("ask", item.id)}>Ask Claude</a>
+    <a class="link-btn" href={href("timeline", item.file)}><Icon name="history" /> History</a>
+    <a class="link-btn" href={href("ask", item.id)}><Icon name="sparkle" /> Ask Claude</a>
   </div>
 
   {#if pending === "add"}
@@ -137,7 +142,7 @@
       </div>
     </form>
   {/if}
-  {#if app.notice}<p class="msg {app.notice.ok ? 'ok' : 'err'}" role="status">{app.notice.text}</p>{/if}
+  {#if app.notice}<p class="callout {app.notice.ok ? 'ok' : 'err'}" role="status">{app.notice.text}</p>{/if}
 
   <h3>Value</h3>
   {#if doc}
@@ -155,89 +160,84 @@
 
 <style>
   article {
-    padding: 0 1.5rem 2rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s3);
+    padding: 0 var(--s5) var(--s6);
   }
   h2 {
     margin: 0;
-    font-size: 1.2rem;
+    font-size: var(--t-xl);
+    font-weight: 600;
     word-break: break-all;
   }
   h3 {
-    font-size: 12px;
+    margin: var(--s3) 0 0;
+    font-size: var(--t-xs);
+    font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
-    margin: 1.25rem 0 0.4rem;
+    letter-spacing: 0.06em;
+    color: var(--text-2);
   }
   .meta {
-    margin: 0.1rem 0 0.75rem;
-    color: var(--muted);
-  }
-  .src {
-    margin: 0 0 0.4rem;
-    color: var(--muted);
-    font-size: 12px;
-    word-break: break-all;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1);
+    margin: var(--s1) 0 0;
   }
   .desc {
-    margin: -0.4rem 0 0.75rem;
+    margin: var(--s2) 0 0;
+  }
+  .callout {
+    margin: 0;
+  }
+  .src {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--t-sm);
+    word-break: break-all;
   }
   dl {
     display: grid;
     grid-template-columns: 7rem 1fr;
-    gap: 0.3rem 0.75rem;
+    gap: var(--s1) var(--s3);
     margin: 0;
-  }
-  dt {
-    color: var(--muted);
-  }
-  dd a {
-    color: var(--accent);
+    font-size: var(--t-sm);
   }
   dd {
     margin: 0;
     word-break: break-all;
   }
-  .msg {
-    margin: 0.5rem 0 0;
-    padding: 0.4rem 0.6rem;
-    border-radius: 6px;
-    border: 1px solid var(--line);
-  }
-  .msg.err,
-  .msg.error {
-    border-color: var(--err);
-    color: var(--err);
-  }
-  .msg.warning {
-    border-color: var(--warn);
-    color: var(--warn);
-  }
-  .msg.ok {
-    color: var(--muted);
+  dd a {
+    color: var(--link);
   }
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
-    margin-top: 1rem;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .actions .danger {
+    margin-left: auto;
+  }
+  /* app.css .link-btn uses --accent, which fails AA as link text */
+  .actions .link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+    color: var(--link);
+    text-decoration: none;
   }
   .add {
     display: grid;
-    gap: 0.4rem;
-    margin-top: 0.75rem;
+    gap: var(--s2);
     max-width: 32rem;
   }
   pre {
-    margin: 0 0 0.5rem;
-    padding: 0.6rem 0.75rem;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: var(--t-sm);
+    line-height: 1.5;
     white-space: pre-wrap;
     word-break: break-word;
     max-height: 28rem;
-    overflow: auto;
   }
 </style>
