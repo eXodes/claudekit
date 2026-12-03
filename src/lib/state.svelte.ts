@@ -2,7 +2,7 @@ import { runAction, disabledDesktopServers, type Action, type ActionResult } fro
 import { runChecks, type Finding } from "./checks";
 import { ensureBaseline, detectDrift, trackNewGroups } from "./history/drift";
 import { applyRestore, currentContent, planRestore, planUndo, type RestoreChange, type RestorePlan, type Scope } from "./history/restore";
-import { HistoryStore } from "./history/store";
+import { HistoryStore, type Source } from "./history/store";
 import { drawIcon } from "./icon";
 import { createDesktopHost } from "./platform/desktop-host";
 import type { Host } from "./platform/host";
@@ -41,8 +41,7 @@ export function validateText(path: string, text: string): string | null {
   return null;
 }
 
-const EDITABLE = new Set<Item["kind"]>(["setting", "hook", "memory", "agent", "command"]);
-export const canEdit = (i: Item) => EDITABLE.has(i.kind) && !i.readonly && !i.disabled && !i.fromPlugin;
+export { canEdit } from "./editable";
 
 export class App {
   desktop?: ClaudeDesktop;
@@ -297,12 +296,32 @@ export class App {
   }
 
   saveText(path: string, text: string, baseHash: string | null): Promise<WriteResult> {
-    return this.write(() => writeText(this.ctx, path, text, baseHash, "editor"));
+    return this.writeFile(path, text, baseHash, "editor");
   }
 
   saveKey(item: Item, value: unknown, baseValue: unknown): Promise<WriteResult> {
     if (!item.keyPath) return Promise.resolve({ ok: false, reason: "invalid", message: "Item has no key path" });
-    return this.write(() => writeJsonKey(this.ctx, item.file, item.keyPath!, value, baseValue, "editor"));
+    return this.writeKey(item.file, item.keyPath, value, baseValue, "editor");
+  }
+
+  writeKey(file: string, keyPath: string[], value: unknown, baseValue: unknown, source: Source, prompt?: string): Promise<WriteResult> {
+    return this.write(() => writeJsonKey(this.ctx, file, keyPath, value, baseValue, source, prompt === undefined ? undefined : { prompt }));
+  }
+
+  writeFile(path: string, text: string, baseHash: string | null, source: Source, prompt?: string): Promise<WriteResult> {
+    return this.write(() => writeText(this.ctx, path, text, baseHash, source, prompt === undefined ? undefined : { prompt }));
+  }
+
+  // Tracked projects and Desktop change only through setTracking, which baselines them first.
+  updatePrefs(next: Omit<Prefs, "projects" | "includeDesktop">): Promise<void> {
+    return this.exclusive(async () => {
+      const cur = $state.snapshot(this.prefs);
+      const merged: Prefs = { ...cur, ...$state.snapshot(next), projects: cur.projects, includeDesktop: cur.includeDesktop };
+      await savePrefs(this.host, this.appData, merged);
+      this.prefs = merged;
+      if (this.phase === "ready") this.start();
+      await this.load();
+    });
   }
 
   planRestore(entryId: string, scope: Scope): Promise<RestorePlan> {

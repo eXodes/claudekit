@@ -1,4 +1,4 @@
-const PH = "‹redacted›";
+export const PH = "‹redacted›";
 const KEY_RE = /token|key|secret|password|auth/i;
 const PREFIX_RE = /(?<![A-Za-z0-9])(?:sk-|sk_live_|rk_live_|ghp_|gho_|github_pat_|xox|AKIA|AIza|glpat-)[A-Za-z0-9_\-]{8,}/g;
 const BEARER_RE = /\bBearer[ \t]+[^\n]+|\bBasic[ \t]+[A-Za-z0-9+\/=]{8,}[^\n]*/gi;

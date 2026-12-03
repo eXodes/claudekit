@@ -4,14 +4,13 @@
   import { route } from "./lib/router.svelte";
   import Landing from "./pages/Landing.svelte";
   import Home from "./pages/Home.svelte";
-  import Placeholder from "./pages/Placeholder.svelte";
+  import Ask from "./pages/Ask.svelte";
+  import Preferences from "./pages/Preferences.svelte";
   import MapPage from "./pages/Map.svelte";
   import Effective from "./pages/Effective.svelte";
   import Timeline from "./pages/Timeline.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import Onboarding from "./components/Onboarding.svelte";
-
-  const TITLES = { ask: "Ask Claude", preferences: "Preferences" };
 
   const desktop = getDesktop().then((d) => {
     if (isInstalled(d)) boot(d!);
@@ -44,7 +43,8 @@
               {:else if route.page === "map"}<MapPage />
               {:else if route.page === "effective"}<Effective />
               {:else if route.page === "timeline"}<Timeline />
-              {:else}<Placeholder title={TITLES[route.page]} />{/if}
+              {:else if route.page === "ask"}<Ask />
+              {:else}<Preferences />{/if}
             </div>
           </main>
         </div>

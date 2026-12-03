@@ -1,0 +1,201 @@
+import { canEdit } from "../editable";
+import type { Finding } from "../checks/types";
+import { getAt, parseJson } from "../json/keypath";
+import type { Prefs } from "../prefs";
+import type { Item } from "../scan/model";
+import { mergeProposal, PH, redactValue } from "./redact";
+
+export type Proposal = {
+  itemId: string;
+  file: string;
+  keyPath?: string[];
+  before: string;
+  after: string;
+  reason: string;
+  value?: unknown;
+  base?: unknown;
+  keepsSecrets?: boolean;
+};
+export type SampleTool = { name: string; description: string; inputSchema?: object; execute(input: any): Promise<unknown> };
+export type ToolState = { items: Item[]; findings: Finding[]; read?: (path: string) => Promise<string | null> };
+type Merged = { ok: true; value: unknown } | { ok: false; message: string };
+
+const MAX_TEXT = 30000;
+const MAX_LIST = 200;
+const ACTION_KEYS = new Set(["mcpServers", "enabledPlugins"]);
+
+const pretty = (v: unknown) => (v === undefined ? "" : JSON.stringify(v, null, 2));
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+const red = (v: unknown, keyPath: string[], extra: string[]) => redactValue(v, keyPath, extra);
+const redLines = (t: string, extra: string[]) => t.split("\n").map((l) => red(l, [], extra) as string).join("\n");
+
+export function sampleOptions(c: Prefs["claude"]) {
+  return { modelTier: c.modelTier, ...(c.model ? { model: c.model } : {}), ...(c.effort ? { effort: c.effort } : {}) };
+}
+
+// Redaction is line-local, so a placeholder line maps back to exactly one real line.
+export function mergeText(real: string, proposed: string, extra: string[] = []): Merged {
+  const back = new Map<string, string | null>();
+  for (const l of real.split("\n")) {
+    const k = red(l, [], extra) as string;
+    back.set(k, back.has(k) && back.get(k) !== l ? null : l);
+  }
+  const out: string[] = [];
+  const lines = proposed.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const real = back.get(l);
+    if (real === null) return { ok: false, message: `Line ${i + 1} matches more than one redacted line` };
+    if (real !== undefined) out.push(real);
+    else if (l.includes(PH)) return { ok: false, message: `Placeholder cannot be restored on line ${i + 1}` };
+    else if (red(l, [], extra) !== l) return { ok: false, message: `Cannot set a secret value on line ${i + 1}` };
+    else out.push(l);
+  }
+  return { ok: true, value: out.join("\n") };
+}
+
+const flat = (v: unknown, p = "", out = new Map<string, string | undefined>()) => {
+  if (Array.isArray(v)) {
+    if (!v.length) out.set(p, "[]");
+    v.forEach((x, i) => flat(x, `${p}/${i}`, out));
+  } else if (v && typeof v === "object") {
+    const e = Object.entries(v);
+    if (!e.length) out.set(p, "{}");
+    for (const [k, x] of e) flat(x, `${p}/${k}`, out);
+  } else out.set(p, JSON.stringify(v));
+  return out;
+};
+
+export function keepsSecrets(real: unknown, merged: unknown, keyPath: string[] = [], extra: string[] = []): boolean {
+  if (typeof real === "string" && typeof merged === "string") {
+    const secret = new Set(real.split("\n").filter((l) => red(l, keyPath, extra) !== l));
+    const lines = merged.split("\n");
+    const others = (t: string) => t.split("\n").filter((l) => !secret.has(l)).join("\n");
+    return [...secret].some((l) => lines.includes(l)) && others(real) !== others(merged);
+  }
+  const r = flat(real);
+  const m = flat(merged);
+  const redacted = flat(red(real, keyPath, extra));
+  const secret = new Set([...r.keys()].filter((k) => redacted.get(k) !== r.get(k)));
+  if (![...secret].some((k) => m.has(k) && m.get(k) === r.get(k))) return false;
+  return [...new Set([...r.keys(), ...m.keys()])].some((k) => !secret.has(k) && r.get(k) !== m.get(k));
+}
+
+const isText = (i: Item) => !i.keyPath;
+const isPrefix = (a: string[], b: string[]) => a.length <= b.length && a.every((k, i) => k === b[i]);
+
+export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) => void, extra: string[]): SampleTool[] {
+  const find = (id: unknown) => getState().items.find((i) => i.id === id);
+
+  async function real(file: string, keyPath: string[] | undefined, fallback: unknown): Promise<Merged> {
+    const read = getState().read;
+    if (!read) return keyPath || typeof fallback === "string" ? { ok: true, value: fallback } : { ok: false, message: "Cannot read this file" };
+    const text = await read(file);
+    if (!keyPath) return text === null ? { ok: false, message: "File no longer exists" } : { ok: true, value: text };
+    if (text === null) return { ok: true, value: undefined };
+    const p = parseJson(text);
+    return p.ok ? { ok: true, value: getAt(p.value, keyPath) } : { ok: false, message: "File is not valid JSON" };
+  }
+
+  const summary = (i: Item) => ({
+    id: i.id, kind: i.kind, name: i.name, layer: i.layer, ...(i.project ? { project: i.project } : {}), file: i.file,
+    ...(i.fromPlugin ? { plugin: i.fromPlugin } : {}), ...(i.disabled ? { disabled: true } : {}), editable: canEdit(i),
+  });
+
+  // Returns the item to write and the key path, or a refusal.
+  function target(input: { item_id?: unknown; file?: unknown; key_path?: unknown }): { item?: Item; file: string; keyPath?: string[] } | string {
+    if (typeof input.item_id === "string") {
+      const i = find(input.item_id);
+      if (!i) return `No item with id ${input.item_id}`;
+      if (!canEdit(i)) return `${i.name} cannot be changed here (${i.kind}${i.readonly ? ", read-only" : ""}). Plugins, skills, MCP servers and extensions only support actions.`;
+      return { item: i, file: i.file, keyPath: i.keyPath };
+    }
+    const kp = input.key_path;
+    if (typeof input.file !== "string" || !Array.isArray(kp) || !kp.length || !kp.every((k) => typeof k === "string"))
+      return "Give item_id, or file and a non-empty key_path";
+    const inFile = getState().items.filter((i) => i.file === input.file && i.keyPath);
+    if (!inFile.some((i) => canEdit(i) && (i.kind === "setting" || i.kind === "hook"))) return `${input.file} is not an editable settings file`;
+    if (ACTION_KEYS.has(kp[0])) return `${kp[0]} cannot be changed here. Use the item's actions instead.`;
+    const clash = inFile.find((i) => isPrefix(i.keyPath!, kp) || isPrefix(kp, i.keyPath!));
+    if (clash && !canEdit(clash)) return `${clash.name} cannot be changed here`;
+    const exact = inFile.find((i) => i.keyPath!.join("\0") === kp.join("\0"));
+    return { item: exact, file: input.file, keyPath: kp };
+  }
+
+  return [
+    {
+      name: "list_items",
+      description: "List config items (settings, hooks, MCP servers, plugins, skills, agents, commands, memory files). Values are previews with secrets redacted.",
+      inputSchema: { type: "object", properties: { kind: { type: "string" }, project: { type: "string" }, query: { type: "string" } } },
+      async execute(input: { kind?: string; project?: string; query?: string } = {}) {
+        const q = input.query?.toLowerCase();
+        const all = getState().items.filter(
+          (i) => (!input.kind || i.kind === input.kind) && (!input.project || i.project === input.project) && (!q || `${i.name} ${i.file}`.toLowerCase().includes(q)),
+        );
+        const items = all.slice(0, MAX_LIST).map((i) => ({ ...summary(i), preview: clip(JSON.stringify(red(i.value, i.keyPath ?? [], extra)) ?? "", 120) }));
+        return { total: all.length, items };
+      },
+    },
+    {
+      name: "read_item",
+      description: "Read one item in full. Secrets are replaced by ‹redacted›; keep the placeholder as is in proposals to keep the real value.",
+      inputSchema: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id"] },
+      async execute(input: { item_id: string }) {
+        const i = find(input?.item_id);
+        if (!i) throw new Error(`No item with id ${input?.item_id}`);
+        const r = await real(i.file, i.keyPath, i.value);
+        const findings = getState().findings.filter((f) => f.itemId === i.id).map((f) => ({ severity: f.severity, message: red(f.message, [], extra) }));
+        const base = { ...summary(i), ...(i.keyPath ? { keyPath: i.keyPath } : {}), ...(i.error ? { error: red(i.error, [], extra) } : {}), findings };
+        if (!r.ok) return { ...base, value: red(i.value, i.keyPath ?? [], extra) };
+        if (isText(i) && typeof r.value === "string") return { ...base, text: clip(redLines(r.value, extra), MAX_TEXT) };
+        return { ...base, value: red(r.value, i.keyPath ?? [], extra) };
+      },
+    },
+    {
+      name: "list_findings",
+      description: "List local check findings (errors, warnings, info) with the item they belong to.",
+      inputSchema: { type: "object", properties: { item_id: { type: "string" }, severity: { type: "string", enum: ["error", "warning", "info"] } } },
+      async execute(input: { item_id?: string; severity?: string } = {}) {
+        const all = getState().findings.filter((f) => (!input.item_id || f.itemId === input.item_id) && (!input.severity || f.severity === input.severity));
+        return { total: all.length, findings: all.slice(0, MAX_LIST).map((f) => ({ ...f, message: red(f.message, [], extra) })) };
+      },
+    },
+    {
+      name: "propose_change",
+      description:
+        "Propose a change for the user to review. Nothing is written until they apply it. Give item_id, or file plus key_path to add a key to a settings file. new_value is the complete new JSON value for keyed items, or the complete new file text for text items. Never put secrets in values; keep ‹redacted› where it was.",
+      inputSchema: {
+        type: "object",
+        properties: { item_id: { type: "string" }, file: { type: "string" }, key_path: { type: "array", items: { type: "string" } }, new_value: {}, reason: { type: "string" } },
+        required: ["new_value", "reason"],
+      },
+      async execute(input: { item_id?: string; file?: string; key_path?: string[]; new_value?: unknown; reason?: string }) {
+        const no = (error: string) => ({ ok: false, error });
+        const t = target(input ?? {});
+        if (typeof t === "string") return no(t);
+        if (input.new_value === undefined) return no("new_value is required");
+        const text = !t.keyPath;
+        if (text && typeof input.new_value !== "string") return no("new_value must be the full file text for this item");
+        const r = await real(t.file, t.keyPath, t.item?.value);
+        if (!r.ok) return no(r.message);
+        const merged = text ? mergeText(r.value as string, input.new_value as string, extra) : mergeProposal(r.value, input.new_value, t.keyPath, extra);
+        if (!merged.ok) return no(merged.message);
+        const before = text ? (r.value as string) : pretty(r.value);
+        const after = text ? (merged.value as string) : pretty(merged.value);
+        if (before === after) return no("No change from the current value");
+        onPropose({
+          itemId: t.item?.id ?? `${t.file}#${t.keyPath!.join(".")}`,
+          file: t.file,
+          ...(t.keyPath ? { keyPath: t.keyPath } : {}),
+          before,
+          after,
+          reason: typeof input.reason === "string" ? input.reason : "",
+          value: merged.value,
+          base: r.value,
+          keepsSecrets: keepsSecrets(r.value, merged.value, t.keyPath ?? [], extra),
+        });
+        return { ok: true, message: "Shown to the user as a change card. Nothing is written until they apply it." };
+      },
+    },
+  ];
+}
