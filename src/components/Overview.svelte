@@ -41,7 +41,7 @@
     <section>
       <h2 class="muted">{g.check}</h2>
       <ul>
-        {#each g.rows as r, i (i)}
+        {#each g.rows as r}
           <li>
             <span class="dot {r.severity}"></span>
             {#if r.exists}<a class="name" href={href("home", r.itemId)}>{r.name}</a>{:else}<span class="name">{r.name}</span>{/if}
@@ -118,6 +118,6 @@
     max-width: 35%;
   }
   a {
-    color: var(--accent);
+    color: var(--link);
   }
 </style>
