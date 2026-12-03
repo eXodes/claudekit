@@ -1,0 +1,19 @@
+src/components/Sidebar.svelte
+  s_e3c75621eca225::t_6d0695cb821f3e 26-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bb703d7e73cfd38e15c616831364c66d4b846ae0",
+  "prompts": {},
+  "sessions": {
+    "s_e3c75621eca225": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c153c74e-1a24-45ee-b89d-11364249e2be",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Exo Des <9076458+eXodes@users.noreply.github.com>"
+    }
+  }
+}
