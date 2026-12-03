@@ -5,6 +5,9 @@
 !/README.md
 !/scripts/
 !/.github/
+!/.claude/
+/.claude/*
+!/.claude/settings.json
 !/src/
 !/tests/
 !/index.html
