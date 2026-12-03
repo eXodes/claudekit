@@ -13,9 +13,20 @@ function pluginDir(i: Item): string | undefined {
   return m?.[1];
 }
 
+function firstToken(cmd: string): string {
+  let out = "", q = "";
+  for (const ch of cmd.trimStart()) {
+    if (q) ch === q ? (q = "") : (out += ch);
+    else if (ch === '"' || ch === "'") q = ch;
+    else if (/\s/.test(ch)) break;
+    else out += ch;
+  }
+  return out;
+}
+
 // Resolved absolute path of the script token, or undefined when it is not a path or cannot be resolved.
 function resolveScript(i: Item, home: string, command: string): string | undefined {
-  const tok = command.trim().split(/\s+/)[0]?.replace(/^["']|["']$/g, "");
+  const tok = firstToken(command);
   if (!tok) return undefined;
   if (!PROJECT_VAR.test(tok) && !PLUGIN_VAR.test(tok) && !/^(\/|~\/|\.\/)/.test(tok)) return undefined;
   const project = i.project;
@@ -43,7 +54,7 @@ export const hookMissingScript: Check = {
       for (const h of handlers) {
         if (!isObj(h) || h.type !== "command" || typeof h.command !== "string") continue;
         const path = resolveScript(i, host.home, h.command);
-        if (path && !(await host.stat(path)))
+        if (path && !(await host.stat(path).catch(() => "unknown")))
           out.push({ check: "hook-missing-script", severity: "error", itemId: i.id, message: `Hook script not found: ${path}` });
       }
     }

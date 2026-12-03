@@ -17,6 +17,13 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export async function runChecks(items: Item[], host: Host, disabled: string[]): Promise<Finding[]> {
   const off = new Set(disabled);
   const all: Finding[] = [];
-  for (const c of CHECKS) if (!off.has(c.id)) all.push(...(await c.run(items, host)));
+  for (const c of CHECKS) {
+    if (off.has(c.id)) continue;
+    try {
+      all.push(...(await c.run(items, host)));
+    } catch {
+      // a failing check contributes nothing
+    }
+  }
   return all.sort((a, b) => cmp(a.check, b.check) || cmp(a.itemId, b.itemId));
 }

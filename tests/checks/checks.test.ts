@@ -12,7 +12,7 @@ import { createMemoryHost } from "../support/memory-host";
 const item = (o: Partial<Item> & Pick<Item, "id" | "kind" | "name">): Item => ({ layer: "global", file: "/f", value: null, readonly: false, ...o });
 const hook = (id: string, command: string, o: Partial<Item> = {}) =>
   item({ id, kind: "hook", name: "PreToolUse", value: { matcher: "Bash", hooks: [{ type: "command", command }] }, ...o });
-const host = createMemoryHost({ "/Users/exo/bin/ok.sh": "x", "/proj/.claude/hooks/a.sh": "x", "/plug/scripts/p.sh": "x" });
+const host = createMemoryHost({ "/sp ace/x.sh": "x", "/Users/exo/bin/ok.sh": "x", "/proj/.claude/hooks/a.sh": "x", "/plug/scripts/p.sh": "x" });
 
 describe("invalid-json", () => {
   it("flags json and frontmatter errors, not others", async () => {
@@ -37,6 +37,14 @@ describe("hook-missing-script", () => {
     ], host);
     expect(f.map((x) => x.itemId)).toEqual(["a", "b", "c", "d", "e"]);
     expect(f.every((x) => x.severity === "error")).toBe(true);
+  });
+  it("handles quoted paths", async () => {
+    const f = await hookMissingScript.run([
+      hook("a", '"/sp ace/x.sh" --flag'),
+      hook("b", '"$CLAUDE_PROJECT_DIR"/.claude/hooks/a.sh', { layer: "project-shared", project: "/proj" }),
+      hook("c", "'/sp ace/gone.sh'"),
+    ], host);
+    expect(f.map((x) => [x.itemId, x.message])).toEqual([["c", "Hook script not found: /sp ace/gone.sh"]]);
   });
   it("passes existing, bare, unresolvable and non-command handlers", async () => {
     const f = await hookMissingScript.run([
@@ -129,6 +137,17 @@ describe("runChecks", () => {
     const f = await runChecks(poisoned, host, []);
     expect(f.filter((x) => x.itemId === "bad").map((x) => x.check)).toEqual(["invalid-json"]);
     expect(f.map((x) => x.check)).toEqual(["invalid-json", "invalid-json", "invalid-json"]);
+  });
+  it("a throwing host.stat loses nothing", async () => {
+    const h = { ...host, stat: async () => { throw new Error("EACCES"); } } as typeof host;
+    const f = await runChecks([hook("h", "/x.sh"), item({ id: "u", kind: "setting", name: "bogus" })], h, []);
+    expect(f.map((x) => x.check)).toEqual(["unknown-setting"]);
+  });
+  it("isolates a throwing check", async () => {
+    const bomb = item({ id: "u", kind: "plugin", name: "p", value: false });
+    Object.defineProperty(bomb, "error", { get() { throw new Error("boom"); } });
+    const f = await runChecks([bomb], host, []);
+    expect(f).toEqual([]);
   });
   it("disabled suppresses a check", async () => {
     const items = [item({ id: "a", kind: "mcp", name: "s", layer: "global" }), item({ id: "b", kind: "mcp", name: "s", layer: "desktop" })];
