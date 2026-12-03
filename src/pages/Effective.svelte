@@ -13,7 +13,7 @@
   const base = (p: string) => p.slice(p.lastIndexOf("/") + 1) || p;
 
   let choice = $state<string | null>(null);
-  const project = $derived(choice ?? app.prefs.projects[0]);
+  const project = $derived(choice !== null && app.prefs.projects.includes(choice) ? choice : app.prefs.projects[0]);
   const rows = $derived(project ? effective(app.items, project) : []);
   const managed = $derived(new Set(app.items.filter((i) => i.layer === "managed").map((i) => `${i.kind}:${i.name}`)));
 </script>

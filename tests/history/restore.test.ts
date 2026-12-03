@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { trackUnits } from "../../src/lib/history/drift";
 import { applyRestore, planRestore, planUndo } from "../../src/lib/history/restore";
 import { HistoryStore } from "../../src/lib/history/store";
 import { sha256 } from "../../src/lib/history/hash";
@@ -264,5 +265,57 @@ describe("planUndo", () => {
     host.files.set(A, "outside\n");
     expect((await applyRestore(ctx, plan)).ok).toBe(false);
     expect(host.files.get(A)).toBe("outside\n");
+  });
+});
+
+describe("units tracked after the baseline", () => {
+  const D = "/Users/exo/proj/CLAUDE.md";
+  const track = async (host: ReturnType<typeof createMemoryHost>, store: HistoryStore) => {
+    host.files.set(D, "proj\n");
+    const e = await trackUnits(host, store, [{ path: D, layer: "project-shared", project: "/Users/exo/proj", mode: "text" }], "Started tracking ~/proj");
+    expect(e?.source).toBe("baseline");
+    return e!;
+  };
+
+  it("trackUnits records existing units once and is a no-op afterwards", async () => {
+    const { host, store } = await setup({ [A]: "one\n" });
+    const e = await track(host, store);
+    expect(e.note).toBe("Started tracking ~/proj");
+    expect(await trackUnits(host, store, [{ path: D, layer: "project-shared", mode: "text" }], "x")).toBeNull();
+  });
+
+  it("undo and restore-to-before skip them instead of trashing", async () => {
+    const { host, store, ctx } = await setup({ [A]: "one\n" });
+    const e = await track(host, store);
+    const undo = await planUndo(ctx, e.id);
+    expect(undo.changes).toEqual([]);
+    expect(undo.skipped).toMatchObject([{ path: D, reason: "not tracked then" }]);
+    const back = await planRestore(ctx, (await store.entries()).at(-1)!.id, "all");
+    expect(back.changes).toEqual([]);
+    expect(back.skipped.map((x) => x.path)).toEqual([D]);
+    await applyRestore(ctx, back);
+    expect(host.trashed).toEqual([]);
+    expect(host.files.get(D)).toBe("proj\n");
+  });
+
+  it("a file created after tracking is still trashed by undo", async () => {
+    const { host, store, ctx } = await setup({ [A]: "one\n" });
+    await track(host, store);
+    const h = await store.put("new\n");
+    host.files.set(C, "new\n");
+    const e = await store.append({ source: "drift", files: [{ path: C, before: null, after: h }] });
+    const plan = await planUndo(ctx, e.id);
+    expect(plan.changes).toMatchObject([{ path: C, target: null }]);
+    expect(plan.skipped).toEqual([]);
+  });
+
+  it("keyed units added by a later baseline are not removed", async () => {
+    const { host, store, ctx } = await setup({ [A]: "one\n", [CJ]: '{"theme":"dark"}' });
+    const h = await store.put('{"command":"x"}');
+    const e = await store.append({ source: "baseline", note: "Started tracking ~/proj", files: [{ path: CJ, keyPath: ["b"], before: null, after: h }] });
+    host.files.set(CJ, '{"theme":"dark","b":{"command":"x"}}');
+    const plan = await planUndo(ctx, e.id);
+    expect(plan.changes).toEqual([]);
+    expect(plan.skipped).toMatchObject([{ path: CJ, keyPath: ["b"] }]);
   });
 });

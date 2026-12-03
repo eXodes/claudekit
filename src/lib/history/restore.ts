@@ -3,10 +3,11 @@ import { getAt, parseJson } from "../json/keypath";
 import { withLock, writeJsonKey, writeText, type Ctx, type Unrecorded, type WriteResult } from "../write";
 import { sha256 } from "./hash";
 import { unitContent } from "./unit";
-import { stateKey, type FileChange } from "./store";
+import { stateKey, type FileChange, type Source } from "./store";
 
 export type RestoreChange = { path: string; keyPath?: string[]; current: string | null; target: string | null; touchesSecret: boolean };
-export type RestorePlan = { changes: RestoreChange[] };
+export type Skipped = { path: string; keyPath?: string[]; reason: "not tracked then" };
+export type RestorePlan = { changes: RestoreChange[]; skipped: Skipped[] };
 export type Scope = { path?: string; keyPath?: string[] } | "all";
 type Unit = { path: string; keyPath?: string[] };
 
@@ -68,16 +69,28 @@ export async function planRestore(ctx: Ctx, entryId: string, scope: Scope): Prom
     scope === "all" ||
     ((scope.path === undefined || scope.path === u.path) && (scope.keyPath === undefined || stateKey(u.path, u.keyPath) === stateKey(u.path, scope.keyPath)));
 
+  const upTo = new Set<string>();
+  for (const e of all.slice(0, idx + 1)) for (const f of e.files) upTo.add(stateKey(f.path, f.keyPath));
+  const firstSource = new Map<string, Source>();
+  for (const e of all) for (const f of e.files) if (!firstSource.has(stateKey(f.path, f.keyPath))) firstSource.set(stateKey(f.path, f.keyPath), e.source);
+
   const changes: RestoreChange[] = [];
+  const skipped: Skipped[] = [];
   for (const { target, ...u } of targets.values()) {
     if (!inScope(u) || (!u.keyPath && ctx.keyedUnits?.(u.path))) continue;
     const content = await currentContent(ctx, u);
+    const k = stateKey(u.path, u.keyPath);
+    // tracking started after that point: the unit existed then, we just were not watching it
+    if (target === null && !upTo.has(k) && firstSource.get(k) === "baseline") {
+      if (content !== null) skipped.push({ ...u, reason: "not tracked then" });
+      continue;
+    }
     const current = await hashOrNull(content);
     if (current === target) continue;
     const targetContent = target === null ? null : await ctx.store.get(target);
     changes.push({ ...u, current, target, touchesSecret: touchesSecret(u, content, targetContent) });
   }
-  return { changes };
+  return { changes, skipped };
 }
 
 // Reverts one entry's files and units to their state as of the previous log entry.
@@ -87,12 +100,19 @@ export async function planUndo(ctx: Ctx, entryId: string): Promise<RestorePlan> 
   if (idx < 0) throw new Error(`Unknown history entry ${entryId}`);
   const entry = all[idx];
   const changes = new Map<string, RestoreChange>();
+  const skipped = new Map<string, Skipped>();
   for (const f of entry.files) {
     const u: Unit = { path: f.path, ...(f.keyPath ? { keyPath: f.keyPath } : {}) };
     const key = stateKey(u.path, u.keyPath);
     if (changes.has(key)) continue;
     if (idx > 0) {
-      for (const c of (await planRestore(ctx, all[idx - 1].id, u)).changes) changes.set(stateKey(c.path, c.keyPath), c);
+      const p = await planRestore(ctx, all[idx - 1].id, u);
+      for (const c of p.changes) changes.set(stateKey(c.path, c.keyPath), c);
+      for (const x of p.skipped) skipped.set(stateKey(x.path, x.keyPath), x);
+      continue;
+    }
+    if (f.before === null && entry.source === "baseline") {
+      if ((await currentContent(ctx, u)) !== null) skipped.set(key, { ...u, reason: "not tracked then" });
       continue;
     }
     const content = await currentContent(ctx, u);
@@ -101,7 +121,7 @@ export async function planUndo(ctx: Ctx, entryId: string): Promise<RestorePlan> 
     const targetContent = f.before === null ? null : await ctx.store.get(f.before);
     changes.set(key, { ...u, current, target: f.before, touchesSecret: touchesSecret(u, content, targetContent) });
   }
-  return { changes: [...changes.values()] };
+  return { changes: [...changes.values()], skipped: [...skipped.values()] };
 }
 
 export async function applyRestore(ctx: Ctx, plan: RestorePlan): Promise<WriteResult> {

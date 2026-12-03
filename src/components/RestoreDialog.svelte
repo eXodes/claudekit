@@ -17,6 +17,8 @@
 
   async function load() {
     loadError = "";
+    plan = null;
+    shown = [];
     try {
       const p = await (undo ? app.planUndo(entryId) : app.planRestore(entryId, scope));
       const rows: Shown[] = [];
@@ -52,10 +54,9 @@
       failure = r.message;
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e);
-    } finally {
-      running = false;
     }
     await load();
+    running = false;
   }
 </script>
 
@@ -69,7 +70,8 @@
     <p class="muted">Working out what would change…</p>
   {:else if !plan.changes.length}
     <p>Already at this state</p>
-  {:else}
+  {/if}
+  {#if plan?.changes.length}
     {#if secret}<p class="warn">This restores an older secret. It may have been rotated.</p>{/if}
     {#each shown as s}
       <div class="change">
@@ -78,9 +80,15 @@
       </div>
     {/each}
   {/if}
+  {#if plan?.skipped.length}
+    <div class="skipped">
+      <p class="muted">Not tracked at that time (left as is)</p>
+      <ul>{#each plan.skipped as x}<li><code>{fileLabel(x, app.host.home)}</code></li>{/each}</ul>
+    </div>
+  {/if}
   {#if failure}<p class="err" role="alert">{failure}</p>{/if}
   <div class="row">
-    {#if plan?.changes.length}
+    {#if plan?.changes.length && !loadError}
       <button class="primary" onclick={restore} disabled={running}>{running ? "Restoring…" : "Restore"}</button>
     {/if}
     <button onclick={onclose} disabled={running}>{plan && !plan.changes.length ? "Close" : "Cancel"}</button>
@@ -122,6 +130,13 @@
     border: 1px solid var(--warn);
     border-radius: 6px;
     color: var(--warn);
+  }
+  .skipped p {
+    margin: 0.25rem 0;
+  }
+  .skipped ul {
+    margin: 0 0 0.75rem;
+    padding-left: 1.25rem;
   }
   .row {
     display: flex;

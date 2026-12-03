@@ -16,7 +16,7 @@
   let width = $state(800);
   let box: HTMLDivElement;
 
-  const project = $derived(choice ?? app.prefs.projects[0] ?? "");
+  const project = $derived(choice !== null && (choice === "" || app.prefs.projects.includes(choice)) ? choice : (app.prefs.projects[0] ?? ""));
   const filter = $derived(project ? { project } : {});
   const g = $derived(graph(app.items, filter));
   const pos = $derived(layout(g, width));
@@ -113,7 +113,7 @@
     color: var(--text);
   }
   .box {
-    overflow-x: hidden;
+    overflow-x: auto;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--panel);

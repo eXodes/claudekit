@@ -55,3 +55,27 @@ it("a stale plan fails with a conflict and still refreshes", async () => {
   expect(r.ok).toBe(false);
   expect(host.files.get(CLAUDE_MD)).toBe("# Two, outside\n");
 });
+
+it("a project added after baseline is baselined, so undo and restore-to-before leave it alone", async () => {
+  const OTHER = "/Users/exo/other/app";
+  const OTHER_MD = `${OTHER}/CLAUDE.md`;
+  const host = createMemoryHost({ ...homeFiles(), [OTHER_MD]: "# other\n", [`${DATA}/prefs.json`]: JSON.stringify({ projects: [APP] }) });
+  const a = createApp();
+  apps.push(a);
+  await a.boot(fakeDesktop(host).desktop);
+  await a.setTracking([APP, OTHER], true);
+
+  const log = await a.store.entries();
+  expect(log[0]).toMatchObject({ source: "baseline", note: "Started tracking ~/other/app" });
+  expect(log.some((e) => e.source === "drift")).toBe(false);
+
+  const undo = await a.planUndo(log[0].id);
+  expect(undo.changes).toEqual([]);
+  expect(undo.skipped.map((s) => s.path)).toContain(OTHER_MD);
+  const back = await a.planRestore(log[1].id, "all");
+  expect(back.changes).toEqual([]);
+  expect(back.skipped.map((s) => s.path)).toContain(OTHER_MD);
+  expect(host.files.get(OTHER_MD)).toBe("# other\n");
+  expect(host.trashed).toEqual([]);
+  expect(JSON.parse(host.files.get(`${DATA}/prefs.json`)!).projects).toEqual([APP, OTHER]);
+});

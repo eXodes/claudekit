@@ -39,6 +39,15 @@ export async function ensureBaseline(host: Host, store: HistoryStore, tracked: T
   return files.length ? store.append({ source: "baseline", files }) : null;
 }
 
+// Units that already exist when tracking starts are a baseline, not drift, so restores never treat them as created later.
+export async function trackUnits(host: Host, store: HistoryStore, tracked: Tracked[], note: string): Promise<Entry | null> {
+  const files: FileChange[] = [];
+  for (const u of await snapshotAll(host, tracked)) {
+    if (u.content !== null && store.known(u.path, u.keyPath) === null) files.push(withKey(u, null, await store.put(u.content)));
+  }
+  return files.length ? store.append({ source: "baseline", files, note }) : null;
+}
+
 // units that listTracked no longer returns because the file is gone
 async function missingKnown(host: Host, store: HistoryStore, tracked: Tracked[]): Promise<FileChange[]> {
   const covered = new Set(tracked.flatMap((t) => (t.keyPaths ? t.keyPaths.map((k) => stateKey(t.path, k)) : [t.path])));

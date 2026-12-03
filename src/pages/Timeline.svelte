@@ -3,7 +3,7 @@
   import { href, route } from "../lib/router.svelte";
   import type { Entry } from "../lib/history/store";
   import type { Scope } from "../lib/history/restore";
-  import { filterEntries, relativeTime, shortPath, SOURCE_LABEL, visibleFiles } from "../lib/views/timeline";
+  import { filterEntries, relativeTime, shortPath, sourceLabel, visibleFiles } from "../lib/views/timeline";
   import FileDiff from "../components/FileDiff.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
 
@@ -73,7 +73,7 @@
     <article class="entry">
       <button class="summary" aria-expanded={!!open[e.id]} onclick={() => (open[e.id] = !open[e.id])}>
         <span class="chev">{open[e.id] ? "▾" : "▸"}</span>
-        <span class="source {e.source}">{SOURCE_LABEL[e.source]}</span>
+        <span class="source {e.source}">{sourceLabel(e)}</span>
         <time datetime={new Date(e.ts).toISOString()} title={new Date(e.ts).toLocaleString()}>{relativeTime(e.ts, now)}</time>
         <span class="files">
           {files.length === 1 ? shortPath(files[0].path, home) : `${files.length} files`}
