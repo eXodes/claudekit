@@ -2,6 +2,7 @@ import { canEdit } from "../editable";
 import type { Finding } from "../checks/types";
 import { getAt, parseJson } from "../json/keypath";
 import type { Prefs } from "../prefs";
+import { parseFrontmatter } from "../scan/frontmatter";
 import type { Item } from "../scan/model";
 import { mergeProposal, PH, redactValue } from "./redact";
 
@@ -82,7 +83,36 @@ export function keepsSecrets(real: unknown, merged: unknown, keyPath: string[] =
 }
 
 const isText = (i: Item) => !i.keyPath;
+// Raw text of a JSON file or of anything that failed to parse cannot be redacted by structure, so it never reaches Claude.
+const unparsed = (i: Item) => !!i.error || (i.file.endsWith(".json") && !i.keyPath);
+const errorKind = (i: Item) => i.error?.split(":")[0];
+
+// Frontmatter can hold env or headers under names that line redaction does not catch, and the
+// frontmatter parser flattens nested maps into strings, so nested keys are hidden whole.
+function frontmatter(text: string, extra: string[]): { ok: false } | { ok: true; secret: false } | { ok: true; secret: true; frontmatter: unknown; body: string } {
+  const fm = parseFrontmatter(text);
+  if (!fm.ok) return { ok: false };
+  const nested = new Set<string>();
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
+  let key = "";
+  for (const l of lines.slice(1, Math.max(end, 1))) {
+    const top = /^([A-Za-z_][\w-]*):/.exec(l);
+    if (top) key = top[1];
+    else if (key && /^\s+(?!-\s)[^\s:#][^:]*:(\s|$)/.test(l)) nested.add(key);
+  }
+  const data = Object.fromEntries(Object.entries(fm.data).map(([k, v]) => [k, nested.has(k) ? PH : v]));
+  const redacted = red(data, [], extra);
+  if (!nested.size && JSON.stringify(redacted) === JSON.stringify(fm.data)) return { ok: true, secret: false };
+  return { ok: true, secret: true, frontmatter: redacted, body: redLines(fm.body, extra) };
+}
+
 const isPrefix = (a: string[], b: string[]) => a.length <= b.length && a.every((k, i) => k === b[i]);
+
+const textPreview = (v: unknown, extra: string[]) => {
+  const fm = (v as { frontmatter?: Record<string, unknown> })?.frontmatter ?? {};
+  return red({ name: fm.name, description: fm.description }, [], extra);
+};
 
 export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) => void, extra: string[]): SampleTool[] {
   const find = (id: unknown) => getState().items.find((i) => i.id === id);
@@ -97,6 +127,11 @@ export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) =>
     return p.ok ? { ok: true, value: getAt(p.value, keyPath) } : { ok: false, message: "File is not valid JSON" };
   }
 
+  const findingText = (f: Finding) => {
+    const i = find(f.itemId);
+    return i?.error ? (errorKind(i) ?? "error") : red(f.message, [], extra);
+  };
+
   const summary = (i: Item) => ({
     id: i.id, kind: i.kind, name: i.name, layer: i.layer, ...(i.project ? { project: i.project } : {}), file: i.file,
     ...(i.fromPlugin ? { plugin: i.fromPlugin } : {}), ...(i.disabled ? { disabled: true } : {}), editable: canEdit(i),
@@ -107,6 +142,7 @@ export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) =>
     if (typeof input.item_id === "string") {
       const i = find(input.item_id);
       if (!i) return `No item with id ${input.item_id}`;
+      if (unparsed(i)) return `${i.name} could not be parsed. Fix the JSON in the editor first.`;
       if (!canEdit(i)) return `${i.name} cannot be changed here (${i.kind}${i.readonly ? ", read-only" : ""}). Plugins, skills, MCP servers and extensions only support actions.`;
       return { item: i, file: i.file, keyPath: i.keyPath };
     }
@@ -132,7 +168,7 @@ export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) =>
         const all = getState().items.filter(
           (i) => (!input.kind || i.kind === input.kind) && (!input.project || i.project === input.project) && (!q || `${i.name} ${i.file}`.toLowerCase().includes(q)),
         );
-        const items = all.slice(0, MAX_LIST).map((i) => ({ ...summary(i), preview: clip(JSON.stringify(red(i.value, i.keyPath ?? [], extra)) ?? "", 120) }));
+        const items = all.slice(0, MAX_LIST).map((i) => ({ ...summary(i), ...(unparsed(i) ? { error: errorKind(i) } : { preview: clip(JSON.stringify(isText(i) && i.kind !== "memory" ? textPreview(i.value, extra) : red(i.value, i.keyPath ?? [], extra)) ?? "", 120) }) }));
         return { total: all.length, items };
       },
     },
@@ -143,11 +179,17 @@ export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) =>
       async execute(input: { item_id: string }) {
         const i = find(input?.item_id);
         if (!i) throw new Error(`No item with id ${input?.item_id}`);
+        const findings = getState().findings.filter((f) => f.itemId === i.id).map((f) => ({ severity: f.severity, message: findingText(f) }));
+        const base = { ...summary(i), ...(i.keyPath ? { keyPath: i.keyPath } : {}), ...(i.error ? { error: errorKind(i) } : {}), findings };
+        if (unparsed(i)) return { ...base, note: "This file could not be parsed, so its content is not shown." };
         const r = await real(i.file, i.keyPath, i.value);
-        const findings = getState().findings.filter((f) => f.itemId === i.id).map((f) => ({ severity: f.severity, message: red(f.message, [], extra) }));
-        const base = { ...summary(i), ...(i.keyPath ? { keyPath: i.keyPath } : {}), ...(i.error ? { error: red(i.error, [], extra) } : {}), findings };
-        if (!r.ok) return { ...base, value: red(i.value, i.keyPath ?? [], extra) };
-        if (isText(i) && typeof r.value === "string") return { ...base, text: clip(redLines(r.value, extra), MAX_TEXT) };
+        if (!r.ok) return isText(i) ? base : { ...base, value: red(i.value, i.keyPath ?? [], extra) };
+        if (isText(i) && typeof r.value === "string") {
+          const fm = frontmatter(r.value, extra);
+          if (!fm.ok) return { ...base, note: "The frontmatter could not be parsed, so its content is not shown." };
+          if (fm.secret) return { ...base, frontmatter: fm.frontmatter, body: clip(fm.body, MAX_TEXT) };
+          return { ...base, text: clip(redLines(r.value, extra), MAX_TEXT) };
+        }
         return { ...base, value: red(r.value, i.keyPath ?? [], extra) };
       },
     },
@@ -157,7 +199,7 @@ export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) =>
       inputSchema: { type: "object", properties: { item_id: { type: "string" }, severity: { type: "string", enum: ["error", "warning", "info"] } } },
       async execute(input: { item_id?: string; severity?: string } = {}) {
         const all = getState().findings.filter((f) => (!input.item_id || f.itemId === input.item_id) && (!input.severity || f.severity === input.severity));
-        return { total: all.length, findings: all.slice(0, MAX_LIST).map((f) => ({ ...f, message: red(f.message, [], extra) })) };
+        return { total: all.length, findings: all.slice(0, MAX_LIST).map((f) => ({ ...f, message: findingText(f) })) };
       },
     },
     {
@@ -178,6 +220,11 @@ export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) =>
         if (text && typeof input.new_value !== "string") return no("new_value must be the full file text for this item");
         const r = await real(t.file, t.keyPath, t.item?.value);
         if (!r.ok) return no(r.message);
+        if (text) {
+          const fm = frontmatter(r.value as string, extra);
+          if (!fm.ok) return no("The frontmatter could not be parsed. Edit this file in the editor.");
+          if (fm.secret) return no("This file has secrets in its frontmatter. Edit this file in the editor.");
+        }
         const merged = text ? mergeText(r.value as string, input.new_value as string, extra) : mergeProposal(r.value, input.new_value, t.keyPath, extra);
         if (!merged.ok) return no(merged.message);
         const before = text ? (r.value as string) : pretty(r.value);

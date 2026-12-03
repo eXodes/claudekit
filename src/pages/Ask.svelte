@@ -13,9 +13,11 @@
     rejected: string[];
   };
 
-  // Kept at module level so the conversation survives a trip to another page.
+  // Kept at module level so the conversation, Stop and a refusal survive a trip to another page.
   let turns = $state<Turn[]>([]);
   let nextId = 0;
+  let blocked = $state(false);
+  let controller: AbortController | null = null;
 </script>
 
 <script lang="ts">
@@ -35,8 +37,6 @@ Answer in plain text with short paragraphs or simple lists. Refer to items by na
   getSample().then((s) => (sample = s));
 
   let input = $state("");
-  let blocked = $state(false);
-  let controller: AbortController | null = null;
   const running = $derived(turns.some((t) => t.status === "running"));
   const scoped = $derived(route.param ? app.items.find((i) => i.id === route.param) : undefined);
 

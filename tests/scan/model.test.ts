@@ -133,3 +133,16 @@ describe("buildModel", () => {
     expect(await buildModel(host, [])).toEqual({ items: [], missingProjects: [] });
   });
 });
+
+describe("invalid keyed files", () => {
+  it("an unparsable keyed file is read-only, a plain one stays editable", async () => {
+    const host = createMemoryHost({ ...homeFiles(), "/Users/exo/.claude.json": "{,", [`${APP}/.mcp.json`]: "{," });
+    const r = await buildModel(host, await listTracked(host, [APP], true));
+    const cj = r.items.find((i) => i.file === "/Users/exo/.claude.json");
+    expect(cj?.error).toMatch(/^invalid-json/);
+    expect(cj?.readonly).toBe(true);
+    const mcp = r.items.find((i) => i.file === `${APP}/.mcp.json`);
+    expect(mcp?.error).toMatch(/^invalid-json/);
+    expect(mcp?.readonly).toBe(false);
+  });
+});

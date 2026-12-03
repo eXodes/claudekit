@@ -51,8 +51,10 @@ const badJson = (c: Ctx, error: string) => mk(c, "setting", base(c.file), null, 
 
 function jsonItems(c: Ctx, text: string, t: Tracked): Item[] {
   const r = parseJson(text);
-  if (!r.ok) return [badJson(c, r.error)];
-  if (!isObj(r.value)) return [badJson(c, "top-level value is not an object")];
+  // A keyed file holds runtime state too; it must never be edited as whole text.
+  const bc = t.keyPaths ? { ...c, readonly: true } : c;
+  if (!r.ok) return [badJson(bc, r.error)];
+  if (!isObj(r.value)) return [badJson(bc, "top-level value is not an object")];
   if (t.keyPaths) {
     return t.keyPaths.flatMap((kp) => {
       const v = getAt(r.value, kp);

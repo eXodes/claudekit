@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { keepsSecrets, makeTools, mergeText, sampleOptions, type Proposal, type SampleTool } from "../../src/lib/claude/tools";
 import type { Item } from "../../src/lib/scan/model";
 import type { Finding } from "../../src/lib/checks";
+import { parseFrontmatter } from "../../src/lib/scan/frontmatter";
 
 const S = "/Users/exo/.claude/settings.json";
 const A = "/Users/exo/.claude/agents/reviewer.md";
@@ -134,5 +135,52 @@ describe("sampleOptions", () => {
     expect(sampleOptions({ modelTier: "quick" })).toEqual({ modelTier: "quick" });
     expect(sampleOptions({ modelTier: "default", model: "claude-sonnet-5-5", effort: "high" })).toEqual({ modelTier: "default", model: "claude-sonnet-5-5", effort: "high" });
     expect(sampleOptions({ modelTier: "complex", model: "" })).toEqual({ modelTier: "complex" });
+  });
+});
+
+describe("unparsed files and secret frontmatter", () => {
+  const BAD = "/Users/exo/work/app/.claude/settings.json";
+  const BAD_TEXT = '{\n  "env": {"DB_PASS": "hunter2"},,\n  "model": "opus"\n}\n';
+  const bad = item({ id: "bad", kind: "setting", name: "settings.json", file: BAD, value: null, error: `invalid-json: Unexpected token ',', ..."hunter2"},," is not valid JSON` });
+  const AG = "/Users/exo/.claude/agents/db.md";
+  const AG_TEXT = "---\nname: db\nmcpServers:\n  x:\n    env:\n      DB_PASS: hunter2\n---\nQuery the db.\n";
+  const parsed = parseFrontmatter(AG_TEXT);
+  const agent = item({ id: "db", kind: "agent", name: "db", file: AG, value: parsed.ok ? { frontmatter: parsed.data, body: parsed.body } : null });
+  const findings: Finding[] = [{ check: "invalid-json", severity: "error", itemId: "bad", message: bad.error! }];
+  const fs: Record<string, string> = { [BAD]: BAD_TEXT, [AG]: AG_TEXT };
+
+  function setup2() {
+    const onPropose = vi.fn<(p: Proposal) => void>();
+    const tools = makeTools(() => ({ items: [bad, agent], findings, read: async (p: string) => fs[p] ?? null }), onPropose, []);
+    return { onPropose, tool: (n: string) => tools.find((t) => t.name === n) as SampleTool };
+  }
+
+  it("never sends an invalid JSON file or its parse error to Claude", async () => {
+    const { tool, onPropose } = setup2();
+    const all = JSON.stringify([
+      await tool("read_item").execute({ item_id: "bad" }),
+      await tool("list_items").execute({}),
+      await tool("list_findings").execute({}),
+    ]);
+    expect(all).not.toContain("hunter2");
+    expect(all).toContain("invalid-json");
+    const r = (await tool("propose_change").execute({ item_id: "bad", new_value: '{"model": "opus"}', reason: "" })) as { ok: boolean; error: string };
+    expect(r).toMatchObject({ ok: false });
+    expect(r.error).toMatch(/Fix the JSON in the editor first/);
+    expect(onPropose).not.toHaveBeenCalled();
+  });
+
+  it("sends secret frontmatter only structured and redacted, and refuses proposals", async () => {
+    const { tool, onPropose } = setup2();
+    const out = (await tool("read_item").execute({ item_id: "db" })) as Record<string, unknown>;
+    expect(JSON.stringify(out)).not.toContain("hunter2");
+    expect(out.text).toBeUndefined();
+    expect(out.frontmatter).toEqual({ name: "db", mcpServers: PH });
+    expect(JSON.stringify(await tool("list_items").execute({}))).not.toContain("hunter2");
+    expect(out.body).toBe("Query the db.\n");
+    const r = (await tool("propose_change").execute({ item_id: "db", new_value: AG_TEXT.replace("Query", "Ask"), reason: "" })) as { ok: boolean; error: string };
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/Edit this file in the editor/);
+    expect(onPropose).not.toHaveBeenCalled();
   });
 });
