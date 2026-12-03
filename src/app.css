@@ -31,6 +31,10 @@
   --text-3: var(--grey-500);
   --muted: var(--text-2);
   --accent: var(--accent-500);
+  /* accent-500 with white text is only 3.9:1; these pairs clear 4.5:1 in both schemes */
+  --primary: var(--accent-600);
+  --on-primary: #fff;
+  --primary-hover: color-mix(in srgb, var(--primary) 85%, #000);
   --err: #b3261e;
   --warn: #93600a;
   --ok: #2a6e37;
@@ -74,6 +78,9 @@
     --text-2: var(--grey-400);
     --text-3: var(--grey-500);
     --accent: var(--accent-400);
+    --primary: var(--accent-400);
+    --on-primary: var(--grey-900);
+    --primary-hover: color-mix(in srgb, var(--primary) 85%, #fff);
     --err: #f28b82;
     --warn: #e2b55c;
     --ok: #7cc68a;
@@ -115,9 +122,13 @@ button:disabled {
   opacity: 0.5;
 }
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+button.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
 }
 button.danger {
   color: var(--err);
