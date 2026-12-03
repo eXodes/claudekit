@@ -1,0 +1,20 @@
+src/pages/Landing.svelte
+  s_e3c75621eca225::t_918ebae3f528f7 4-6,10,50,56,221-222,229-235,238,240,242-244,246-261,263,266-268,275-279,281-282,284-285,287-288,290-297
+  s_e3c75621eca225::t_a81a4e0aecd1bc 82-85,89-90,92-94,96-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "03f65d13f10c8b5973dd7193eda8fb41fd239caa",
+  "prompts": {},
+  "sessions": {
+    "s_e3c75621eca225": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c153c74e-1a24-45ee-b89d-11364249e2be",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Exo Des <9076458+eXodes@users.noreply.github.com>"
+    }
+  }
+}
