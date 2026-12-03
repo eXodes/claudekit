@@ -126,9 +126,9 @@
       <button onclick={() => save(f)} disabled={busy || drafts[id(f)] === undefined || drafts[id(f)] === show(current(f))}>Save</button>
     </span>
     <span class="note">
-      {#if over.length}<span class="warn">Overridden by {over.join(", ")}</span>{/if}
+      {#if over.length}<span class="badge warn">Overridden by {over.join(", ")}</span>{/if}
       {#if id(f) === "permissions.defaultMode" && target.layer !== "global" && (value === "auto" || value === "bypassPermissions")}
-        <span class="warn">Ignored from project files</span>
+        <span class="badge warn">Ignored from project files</span>
       {/if}
       {#if !over.length && f.description}<span class="desc">{f.description}</span>{/if}
     </span>
@@ -163,86 +163,72 @@
     <p class="muted">No editable agents.</p>
   {/if}
 
-  {#if status}<p class={status.ok ? "muted" : "bad"} role="status">{status.text}</p>{/if}
+  {#if status}<p class="callout {status.ok ? 'ok' : 'err'}" role="status">{status.text}</p>{/if}
 </section>
 
 <style>
   section {
     display: grid;
-    gap: 0.6rem;
+    gap: var(--s2);
   }
   h2 {
-    font-size: 1.05rem;
+    font-size: var(--t-lg);
+    font-weight: 600;
     margin: 0;
   }
   h3 {
-    font-size: 0.95rem;
-    margin: 0.5rem 0 0;
+    font-size: var(--t-md);
+    font-weight: 600;
+    margin: var(--s2) 0 0;
+  }
+  p {
+    margin: 0;
   }
   .target {
     display: flex;
-    gap: 0.5rem;
+    gap: var(--s2);
     align-items: baseline;
   }
   code,
   small {
-    color: var(--muted);
-    font-size: 12px;
+    color: var(--text-2);
+    font-size: var(--t-sm);
   }
   .grid {
     display: grid;
     grid-template-columns: 11rem auto 1fr;
-    gap: 0.4rem 0.75rem;
+    gap: var(--s2) var(--s3);
     align-items: center;
   }
   .control {
     display: flex;
-    gap: 0.4rem;
+    gap: var(--s2);
   }
   .control input,
   .control select {
     width: 14rem;
     box-sizing: border-box;
   }
-  select {
-    font: inherit;
-    padding: 0.25rem 0.4rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--panel);
-    color: var(--text);
-  }
   .note {
-    font-size: 12px;
+    font-size: var(--t-sm);
     display: flex;
-    gap: 0.5rem;
-  }
-  .warn {
-    color: var(--warn);
+    gap: var(--s2);
+    align-items: center;
   }
   .desc {
-    color: var(--muted);
+    color: var(--text-2);
   }
   .label code {
     color: var(--text);
-    font-size: 12px;
     word-break: break-all;
   }
   summary {
     cursor: default;
     font-weight: 600;
-    margin: 0.5rem 0;
+    margin: var(--s2) 0;
   }
   .filter {
     width: 20rem;
-    margin-bottom: 0.5rem;
-  }
-  .muted {
-    color: var(--muted);
-    margin: 0;
-  }
-  .bad {
-    color: var(--err);
-    margin: 0;
+    margin-bottom: var(--s2);
   }
 </style>

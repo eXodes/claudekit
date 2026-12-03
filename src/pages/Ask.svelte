@@ -94,8 +94,8 @@ Answer in plain text with short paragraphs or simple lists. Refer to items by na
   }
 </script>
 
-<div class="page">
-  <header>
+<div class="page ask">
+  <header class="page-head">
     <h1>Ask Claude</h1>
     {#if turns.length}<button onclick={() => (turns = [])} disabled={running}>New conversation</button>{/if}
   </header>
@@ -115,11 +115,11 @@ Answer in plain text with short paragraphs or simple lists. Refer to items by na
         <div class="you">{t.prompt}</div>
         <div class="answer">
           {#if t.text}<p class="text">{t.text}</p>{:else if t.status === "running"}<p class="muted">Thinking…</p>{/if}
-          {#each t.rejected as r}<p class="warn">A proposed change was refused: {r}</p>{/each}
+          {#each t.rejected as r}<p class="callout warn">A proposed change was refused: {r}</p>{/each}
           {#each t.proposals as p}<ProposalCard proposal={p} prompt={t.prompt} />{/each}
           {#if t.status === "stopped"}<p class="muted">Stopped.</p>{/if}
           {#if t.truncated}<p class="muted">The answer was cut short.</p>{/if}
-          {#if t.error}<p class="bad">{t.error}</p>{/if}
+          {#if t.error}<p class="callout err">{t.error}</p>{/if}
           {#if t.model}<small class="muted">{t.model}</small>{/if}
         </div>
       {/each}
@@ -141,72 +141,56 @@ Answer in plain text with short paragraphs or simple lists. Refer to items by na
 </div>
 
 <style>
-  .page {
-    height: 100%;
-    overflow: auto;
-    box-sizing: border-box;
-    padding: 0 1.5rem 2rem;
+  .ask {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: var(--s3);
     max-width: 52rem;
   }
-  header {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-  }
-  h1 {
-    font-size: 1.25rem;
-    margin: 0;
+  .page-head {
+    margin-bottom: 0;
   }
   p {
     margin: 0;
   }
-  .muted {
-    color: var(--muted);
-  }
-  .warn {
-    color: var(--warn);
-  }
-  .bad {
-    color: var(--err);
-  }
   .scope code {
-    color: var(--muted);
-    font-size: 12px;
+    color: var(--text-2);
+    font-size: var(--t-sm);
   }
   .scope a {
-    color: var(--accent);
-    margin-left: 0.4rem;
+    color: var(--link);
+    margin-left: var(--s2);
   }
   .log {
     display: grid;
-    gap: 0.75rem;
+    gap: var(--s3);
   }
   .you {
     justify-self: end;
     max-width: 80%;
-    padding: 0.4rem 0.75rem;
-    border-radius: 8px;
+    padding: var(--s2) var(--s3);
+    border-radius: var(--r-md);
+    /* accent-100 in light; dark swaps to the darker selection alias */
     background: var(--sel);
     white-space: pre-wrap;
   }
   .answer {
     display: grid;
-    gap: 0.5rem;
+    gap: var(--s2);
   }
   .text {
     white-space: pre-wrap;
   }
   .compose {
     display: flex;
-    gap: 0.5rem;
+    gap: var(--s2);
     align-items: flex-end;
     position: sticky;
     bottom: 0;
-    padding-top: 0.5rem;
-    background: var(--bg);
+    padding: var(--s2);
+    border-radius: var(--r-md);
+    background: var(--panel);
+    box-shadow: var(--shadow-1);
   }
   textarea {
     flex: 1;

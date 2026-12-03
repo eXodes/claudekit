@@ -53,7 +53,7 @@
 </script>
 
 <main>
-  <h1><img src={logo} width="48" height="48" alt="" />{APP_NAME}</h1>
+  <h1 class="hero"><img src={logo} width="48" height="48" alt="" />{APP_NAME}</h1>
   <p class="lead">
     One desktop app to see, edit and version everything that shapes Claude on your machine: Desktop,
     global and project config in one place.
@@ -126,77 +126,78 @@
   main {
     max-width: 44rem;
     margin: 0 auto;
-    padding: 3rem 1.5rem 4rem;
+    padding: var(--s7) var(--s5) var(--s8);
   }
-  h1 {
+  /* The hero title sits above the type scale on purpose. */
+  .hero {
     font-size: 2.25rem;
-    margin: 0 0 0.5rem;
+    font-weight: 600;
+    margin: 0 0 var(--s2);
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: var(--s3);
   }
   .gh {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
-    color: #3d3929;
+    gap: var(--s2);
+    color: var(--grey-700);
   }
   h2 {
-    font-size: 1.1rem;
-    margin: 2rem 0 0.75rem;
+    font-size: var(--t-xl);
+    font-weight: 600;
+    margin: var(--s6) 0 var(--s3);
   }
   .lead {
-    font-size: 1.15rem;
-    color: #4a4640;
+    font-size: var(--t-lg);
+    color: var(--grey-600);
   }
   .cta {
-    margin: 1.5rem 0;
+    margin: var(--s5) 0;
   }
   button {
-    font: inherit;
     font-weight: 600;
-    padding: 0.6rem 1.4rem;
+    padding: var(--s2) var(--s5);
     border: 0;
-    border-radius: 8px;
-    background: #c96442;
+    border-radius: var(--r-md);
+    background: var(--accent-600);
     color: #fff;
     cursor: pointer;
   }
   button:disabled {
-    opacity: 0.6;
     cursor: default;
   }
   .note {
-    padding: 0.75rem 1rem;
-    border: 1px solid #e3dfd3;
-    border-radius: 8px;
+    padding: var(--s3) var(--s4);
+    border: 1px solid var(--grey-200);
+    border-radius: var(--r-md);
     background: #fff;
   }
   .error {
-    margin-top: 0.5rem;
-    border-color: #e0b4a6;
+    margin-top: var(--s2);
+    border-color: var(--accent-200);
     color: #8a3b1f;
   }
   .preview {
-    margin: 2rem 0 0;
-    border: 1px solid #e3dfd3;
-    border-radius: 10px;
+    margin: var(--s6) 0 0;
+    border: 1px solid var(--grey-200);
+    border-radius: var(--r-md);
     background: #fff;
     overflow: hidden;
-    font-size: 0.8rem;
-    box-shadow: 0 6px 24px rgb(0 0 0 / 0.08);
+    font-size: var(--t-sm);
+    box-shadow: var(--shadow-1);
   }
   .bar {
     display: flex;
-    gap: 6px;
-    padding: 0.5rem 0.75rem;
-    background: #efece2;
+    gap: var(--s1);
+    padding: var(--s2) var(--s3);
+    background: var(--grey-100);
   }
   .bar i {
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: #cfc9b8;
+    background: var(--grey-300);
   }
   .body {
     display: grid;
@@ -204,45 +205,45 @@
     min-height: 11rem;
   }
   .body > * {
-    padding: 0.75rem;
+    padding: var(--s3);
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: var(--s1);
   }
   nav {
-    background: #faf9f5;
-    border-right: 1px solid #e3dfd3;
-    color: #6b665c;
+    background: var(--grey-50);
+    border-right: 1px solid var(--grey-200);
+    color: var(--grey-600);
   }
   nav b {
-    color: #c96442;
+    color: var(--accent-500);
   }
   .tree {
-    border-right: 1px solid #e3dfd3;
+    border-right: 1px solid var(--grey-200);
   }
   .tree em {
     font-style: normal;
     font-weight: 600;
-    color: #6b665c;
-    margin-top: 0.25rem;
+    color: var(--grey-600);
+    margin-top: var(--s1);
   }
   .tree span {
-    padding-left: 0.75rem;
+    padding-left: var(--s3);
   }
   .tree .sel {
-    background: #f4e3db;
-    border-radius: 4px;
+    background: var(--accent-100);
+    border-radius: var(--r-sm);
   }
   .inspector small {
-    color: #6b665c;
+    color: var(--grey-600);
   }
   .inspector .warn {
     color: #8a3b1f;
   }
   .line {
     height: 6px;
-    border-radius: 3px;
-    background: #e3dfd3;
+    border-radius: 999px;
+    background: var(--grey-200);
   }
   .line.short {
     width: 60%;
@@ -252,21 +253,21 @@
     padding: 0;
     margin: 0;
     display: grid;
-    gap: 0.5rem;
+    gap: var(--s2);
   }
   .features li {
     display: grid;
     grid-template-columns: 7rem 1fr;
-    gap: 1rem;
-    padding: 0.6rem 0;
-    border-bottom: 1px solid #e3dfd3;
+    gap: var(--s4);
+    padding: var(--s2) 0;
+    border-bottom: 1px solid var(--grey-200);
   }
   code {
-    background: #efece2;
+    background: var(--grey-100);
     padding: 0.1em 0.35em;
-    border-radius: 4px;
+    border-radius: var(--r-sm);
   }
   .platform {
-    margin-top: 2rem;
+    margin-top: var(--s6);
   }
 </style>

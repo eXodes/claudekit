@@ -19,7 +19,7 @@
 </script>
 
 <div class="page">
-  <header>
+  <header class="page-head">
     <h1>Effective</h1>
     {#if app.prefs.projects.length}
       <label>
@@ -50,18 +50,17 @@
             <th scope="row" title={r.key}>{r.key}</th>
             {#each COLS as [col]}
               {@const cell = r.cells[col]}
-              <td class:winner={r.winner === col}>
+              <td class:winner={r.winner === col} class:loser={!!r.winner &&r.winner !== col}>
                 {#if cell}
                   <a href={href("home", cell.itemId)} title={fullText(cell.value)} aria-label="{r.key} in {col}{r.winner === col ? ', winning value' : ''}">
                     {truncate(valueText(cell.value), 48)}
                   </a>
-                  {#if r.winner === col}<span class="badge win">wins</span>{/if}
                 {/if}
               </td>
             {/each}
             <td>
-              {#each r.flags as f}<span class="badge {f}">{f}</span>{/each}
-              {#if managed.has(r.key)}<span class="badge managed" title="A managed policy sets this key">managed</span>{/if}
+              {#each r.flags as f}<span class="badge {f === 'conflict' ? 'err' : 'warn'}">{f}</span>{/each}
+              {#if managed.has(r.key)}<span class="badge warn" title="A managed policy sets this key">managed</span>{/if}
             </td>
           </tr>
         {/each}
@@ -71,33 +70,8 @@
 </div>
 
 <style>
-  .page {
-    height: 100%;
-    overflow: auto;
-    box-sizing: border-box;
-    padding: 0 1.5rem 2rem;
-  }
-  header {
-    display: flex;
-    align-items: baseline;
-    gap: 1rem;
-    margin-bottom: 0.5rem;
-  }
-  h1 {
-    font-size: 1.25rem;
-    margin: 0;
-  }
-  select {
-    font: inherit;
-    margin-left: 0.4rem;
-    padding: 0.2rem 0.4rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--panel);
-    color: var(--text);
-  }
-  .muted {
-    color: var(--muted);
+  label select {
+    margin-left: var(--s2);
   }
   table {
     width: 100%;
@@ -107,8 +81,8 @@
   th,
   td {
     text-align: left;
-    padding: 0.35rem 0.5rem;
-    border-bottom: 1px solid var(--line);
+    padding: var(--s2);
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -118,7 +92,7 @@
     position: sticky;
     top: 0;
     background: var(--bg);
-    color: var(--muted);
+    color: var(--text-2);
     font-weight: 500;
   }
   tbody th {
@@ -128,7 +102,7 @@
   td a {
     color: var(--text);
     text-decoration: none;
-    font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+    font: var(--t-sm) var(--mono);
   }
   td a:hover {
     text-decoration: underline;
@@ -136,26 +110,13 @@
   td.winner {
     background: var(--sel);
   }
-  .badge {
-    display: inline-block;
-    margin-left: 0.3rem;
-    padding: 0 0.4rem;
-    border-radius: 999px;
-    border: 1px solid var(--line);
-    font-size: 11px;
-    color: var(--muted);
+  td.winner a {
+    font-weight: 600;
   }
-  .badge.win {
-    border-color: var(--accent);
-    color: var(--accent);
+  td.loser a {
+    color: var(--text-3);
   }
-  .badge.conflict {
-    border-color: var(--err);
-    color: var(--err);
-  }
-  .badge.duplicate,
-  .badge.managed {
-    border-color: var(--warn);
-    color: var(--warn);
+  .badge + .badge {
+    margin-left: var(--s1);
   }
 </style>

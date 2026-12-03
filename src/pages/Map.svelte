@@ -40,7 +40,7 @@
 </script>
 
 <div class="page">
-  <header>
+  <header class="page-head">
     <h1>Map</h1>
     <label>
       Project
@@ -87,42 +87,19 @@
 </div>
 
 <style>
-  .page {
-    height: 100%;
-    overflow: auto;
-    box-sizing: border-box;
-    padding: 0 1.5rem 2rem;
-  }
-  header {
-    display: flex;
-    align-items: baseline;
-    gap: 1rem;
-    margin-bottom: 0.5rem;
-  }
-  h1 {
-    font-size: 1.25rem;
-    margin: 0;
-  }
-  select {
-    font: inherit;
-    margin-left: 0.4rem;
-    padding: 0.2rem 0.4rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--panel);
-    color: var(--text);
+  label select {
+    margin-left: var(--s2);
   }
   .box {
     overflow-x: auto;
-    border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--r-md);
     background: var(--panel);
   }
   svg {
     display: block;
   }
   line {
-    stroke: var(--muted);
+    stroke: var(--text-2);
     stroke-width: 1.5;
   }
   line.overrides {
@@ -135,11 +112,11 @@
   }
   circle {
     fill: var(--side);
-    stroke: var(--muted);
+    stroke: var(--text-3);
     stroke-width: 2;
   }
   .layer circle {
-    stroke: var(--accent);
+    stroke: var(--accent-500);
   }
   .project circle {
     stroke: var(--text);
@@ -158,24 +135,21 @@
     outline: none;
   }
   text {
-    font-size: 11px;
+    font-size: var(--t-xs);
     fill: var(--text);
-  }
-  .muted {
-    color: var(--muted);
   }
   .legend {
     display: flex;
-    gap: 1rem;
+    gap: var(--s4);
     list-style: none;
-    margin: 0.5rem 0 0;
+    margin: var(--s2) 0 0;
     padding: 0;
-    color: var(--muted);
+    color: var(--text-2);
   }
   .sw {
     display: inline-block;
-    width: 1.5rem;
-    border-top: 2px solid var(--muted);
+    width: var(--s5);
+    border-top: 2px solid var(--text-2);
     vertical-align: middle;
   }
   .sw.overrides {
