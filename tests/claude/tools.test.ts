@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { keepsSecrets, makeTools, mergeText, restoreComments, sampleOptions, textView, type Proposal, type SampleTool } from "../../src/lib/claude/tools";
+import { keepsSecrets, makeTools, mergeText, sampleOptions, textView, type Proposal, type SampleTool } from "../../src/lib/claude/tools";
 import type { Item } from "../../src/lib/scan/model";
 import type { Finding } from "../../src/lib/checks";
 import { parseFrontmatter } from "../../src/lib/scan/frontmatter";
@@ -241,38 +241,75 @@ describe("frontmatter and preview leak paths", () => {
 
 describe("textView", () => {
   it("keeps plain frontmatter as line-redacted text", () => {
-    expect(textView("---\nname: a\ntools: Read, Grep\n---\nbody\n")).toEqual({ ok: true, secret: false, text: "---\nname: a\ntools: Read, Grep\n---\nbody\n" });
+    expect(textView("---\nname: a\ntools: Read, Grep\n---\nbody\n")).toEqual({ ok: true, secret: false, comments: false, text: "---\nname: a\ntools: Read, Grep\n---\nbody\n" });
   });
 });
 
 describe("scalar flow lists and comments", () => {
   const T = "/Users/exo/.claude/agents/t.md";
-  const TEXT = '---\nname: t\n# reviewed by Exo\ntools: [Read, Grep, "Bash(git:*)"]\n---\nDo it.\n';
+  const C = "/Users/exo/.claude/agents/c.md";
+  const TEXT = '---\nname: t\ntools: [Read, Grep, "Bash(git:*)"]\n---\nDo it.\n';
+  const CTEXT = "---\nname: c\n  # reviewed by Exo\n---\nDo it.\n";
   const ag = item({ id: "t", kind: "agent", name: "t", file: T, value: { frontmatter: {}, body: "" } });
+  const cm = item({ id: "c", kind: "agent", name: "c", file: C, value: { frontmatter: {}, body: "" } });
+  const fs: Record<string, string> = { [T]: TEXT, [C]: CTEXT };
   const onPropose = vi.fn<(p: Proposal) => void>();
-  const tools = makeTools(() => ({ items: [ag], findings: [], read: async (p: string) => (p === T ? TEXT : null) }), onPropose, []);
+  const tools = makeTools(() => ({ items: [ag, cm], findings: [], read: async (p: string) => fs[p] ?? null }), onPropose, []);
   const tool = (n: string) => tools.find((x) => x.name === n) as SampleTool;
 
-  it("a plain flow list stays visible and proposable, a plain comment is dropped but kept on write", async () => {
+  it("a plain flow list stays visible and proposable", async () => {
     const out = (await tool("read_item").execute({ item_id: "t" })) as { text: string; editable: boolean };
     expect(out.editable).toBe(true);
     expect(out.text).toContain('tools: [Read, Grep, "Bash(git:*)"]');
-    expect(out.text).not.toContain("reviewed by");
     const r = (await tool("propose_change").execute({ item_id: "t", new_value: out.text.replace("Do it.", "Do it well."), reason: "" })) as { ok: boolean };
     expect(r.ok).toBe(true);
     expect(onPropose.mock.calls[0][0].after).toBe(TEXT.replace("Do it.", "Do it well."));
   });
 
-  it("only secret-looking comments or non-scalar flow lists mark the file secret", () => {
-    expect(textView("---\nname: a\n# plain note\n---\nb\n")).toMatchObject({ secret: false, text: "---\nname: a\n---\nb\n" });
-    expect(textView("---\nname: a\n# DB_PASS: hunter2\n---\nb\n")).toMatchObject({ secret: true });
-    expect(textView("---\ntools: [Read, Grep]\n---\nb\n")).toMatchObject({ secret: false });
-    expect(textView("---\ntools: [Read, [Grep]]\n---\nb\n")).toMatchObject({ secret: true });
-    expect(textView("---\ntools: [a: b]\n---\nb\n")).toMatchObject({ secret: true });
+  it("commented frontmatter is hidden, not editable and refused", async () => {
+    const calls = onPropose.mock.calls.length;
+    const out = (await tool("read_item").execute({ item_id: "c" })) as { text: string; editable: boolean };
+    expect(out.text).not.toContain("reviewed by");
+    expect(out.editable).toBe(false);
+    const r = (await tool("propose_change").execute({ item_id: "c", new_value: out.text.replace("Do it.", "Do."), reason: "" })) as { ok: boolean; error: string };
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/comments in its frontmatter/);
+    expect(onPropose.mock.calls.length).toBe(calls);
   });
 
-  it("restoreComments puts comments back after their anchor or at the end", () => {
-    expect(restoreComments("---\na: 1\n# c\nb: 2\n---\nx", "---\na: 3\nb: 2\n---\nx")).toBe("---\na: 3\nb: 2\n# c\n---\nx");
-    expect(restoreComments("---\n# top\na: 1\n---\nx", "---\na: 2\n---\nx")).toBe("---\n# top\na: 2\n---\nx");
+  it("only secret-looking comments or non-scalar flow lists mark the file secret", () => {
+    expect(textView("---\nname: a\n# plain note\n---\nb\n")).toMatchObject({ secret: false, comments: true, text: "---\nname: a\n---\nb\n" });
+    expect(textView("---\nname: a\n# DB_PASS: hunter2\n---\nb\n")).toMatchObject({ secret: true });
+    expect(textView("---\ntools: [Read, Grep]\n---\nb\n")).toMatchObject({ secret: false, comments: false });
+    for (const v of ["[Read, [Grep]]", "[a: b]", "[DB : hunter2]", "[a.b: x]"] as const) expect(textView(`---\ntools: ${v}\n---\nb\n`), v).toMatchObject({ secret: true, frontmatter: { tools: PH } });
+  });
+});
+
+describe("CRLF frontmatter", () => {
+  const cases = [
+    "---\r\nname: a\r\nenv:\r\n  DB: hunter2\r\n---\r\nbody\r\n",
+    "---\r\nname: a\r\nenv: {DB: hunter2}\r\n---\r\nbody\r\n",
+    "---\r\nname: a\r\nmcpServers:\r\n  x:\r\n    env:\r\n      DB: hunter2\r\n---\r\nbody\r\n",
+    '---\r\nname: a\r\nmcpServers: {"x": {"env": {"DB": "hunter2"}}}\r\n---\r\nbody\r\n',
+    "---\r\nname: a\r\nmcpServers: [{env: {DB: hunter2}}]\r\n---\r\nbody\r\n",
+    "---\r\nname: a\r\n# DB_PASS: hunter2\r\n---\r\nbody\r\n",
+  ];
+  const F = "/Users/exo/.claude/agents";
+  const agents = cases.map((_, n) => item({ id: `c${n}`, kind: "agent", name: `c${n}`, file: `${F}/c${n}.md`, value: { frontmatter: {}, body: "" } }));
+  const onPropose = vi.fn<(p: Proposal) => void>();
+  const tools = makeTools(() => ({ items: agents, findings: [], read: async (p: string) => cases[Number(/c(\d)\.md$/.exec(p)?.[1])] ?? null }), onPropose, []);
+  const tool = (n: string) => tools.find((x) => x.name === n) as SampleTool;
+
+  it("never sends CRLF leak fixtures and refuses proposals", async () => {
+    for (const a of agents) {
+      const out = (await tool("read_item").execute({ item_id: a.id })) as Record<string, unknown>;
+      expect(JSON.stringify(out), a.id).not.toContain("hunter2");
+      expect(out.text, a.id).toBeUndefined();
+      expect(out.editable, a.id).toBe(false);
+      const r = (await tool("propose_change").execute({ item_id: a.id, new_value: "---\r\nname: a\r\n---\r\nnew\r\n", reason: "" })) as { ok: boolean };
+      expect(r.ok, a.id).toBe(false);
+    }
+    expect(JSON.stringify(await tool("list_items").execute({}))).not.toContain("hunter2");
+    expect(onPropose).not.toHaveBeenCalled();
   });
 });

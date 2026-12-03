@@ -87,7 +87,7 @@ const isText = (i: Item) => !i.keyPath;
 const unparsed = (i: Item) => !!i.error || (i.file.endsWith(".json") && !i.keyPath);
 const errorKind = (i: Item) => i.error?.split(":")[0];
 
-type TextView = { ok: false } | { ok: true; secret: false; text: string } | { ok: true; secret: true; frontmatter: unknown; body: string };
+type TextView = { ok: false } | { ok: true; secret: false; comments: boolean; text: string } | { ok: true; secret: true; frontmatter: unknown; body: string };
 
 const fmEnd = (lines: string[]) => (lines[0]?.replace(/^\uFEFF/, "").trimEnd() === "---" ? lines.findIndex((l, i) => i > 0 && l.trimEnd() === "---") : -1);
 const isComment = (l: string) => l.trim().startsWith("#");
@@ -95,7 +95,7 @@ const isComment = (l: string) => l.trim().startsWith("#");
 // A flow list of plain scalars parses cleanly; maps, nested lists and `key: value` items do not.
 const plainFlowList = (v: string) => {
   const inner = v.slice(1, -1);
-  return v.endsWith("]") && !/[{[\]]/.test(inner) && !inner.split(",").some((x) => /^["']?[\w-]+:\s/.test(x.trim()));
+  return v.endsWith("]") && !/[{[\]]/.test(inner) && !inner.split(",").some((x) => /^["']?[^\s,:]+\s*:\s/.test(x.trim()));
 };
 
 // Frontmatter can hold env or headers under names that line redaction misses, and the parser flattens nested
@@ -106,12 +106,17 @@ export function textView(text: string, extra: string[] = []): TextView {
   if (!fm.ok) return { ok: false };
   const nested = new Set<string>();
   let secretComment = false;
-  const lines = text.split("\n");
+  let comments = false;
+  const raw = text.split("\n");
+  const lines = raw.map((l) => l.replace(/\r$/, ""));
   const end = fmEnd(lines);
   let key = "";
   for (const l of lines.slice(1, Math.max(end, 1))) {
     const top = /^([A-Za-z_][\w-]*):(.*)$/.exec(l);
-    if (isComment(l)) secretComment ||= red(l, [], extra) !== l;
+    if (isComment(l)) {
+      comments = true;
+      secretComment ||= red(l, [], extra) !== l;
+    }
     else if (top) {
       key = top[1];
       const v = top[2].trim();
@@ -121,29 +126,8 @@ export function textView(text: string, extra: string[] = []): TextView {
   const data = Object.fromEntries(Object.entries(fm.data).map(([k, v]) => [k, nested.has(k) ? PH : v]));
   const redacted = red(data, [], extra);
   if (!nested.size && !secretComment && JSON.stringify(redacted) === JSON.stringify(fm.data))
-    return { ok: true, secret: false, text: redLines(lines.filter((l, i) => !(i > 0 && i < end && isComment(l))).join("\n"), extra) };
+    return { ok: true, secret: false, comments, text: redLines(raw.filter((_, i) => !(i > 0 && i < end && isComment(lines[i]))).join("\n"), extra) };
   return { ok: true, secret: true, frontmatter: redacted, body: redLines(fm.body, extra) };
-}
-
-// Claude never sees frontmatter comments, so put each back after the line it followed.
-export function restoreComments(real: string, merged: string): string {
-  const r = real.split("\n");
-  const rEnd = fmEnd(r);
-  const out = merged.split("\n");
-  if (rEnd < 0 || fmEnd(out) < 0) return merged;
-  let anchor = r[0];
-  const moves: [string, string][] = [];
-  for (const l of r.slice(1, rEnd)) {
-    if (isComment(l)) moves.push([anchor, l]);
-    else anchor = l;
-  }
-  for (const [after, c] of moves) {
-    const end = fmEnd(out);
-    if (out.slice(1, end).includes(c)) continue;
-    const at = after === r[0] ? 0 : out.findIndex((l, i) => i > 0 && i < end && l === after);
-    out.splice(at >= 0 ? at + 1 : end, 0, c);
-  }
-  return out.join("\n");
 }
 
 const isPrefix = (a: string[], b: string[]) => a.length <= b.length && a.every((k, i) => k === b[i]);
@@ -171,7 +155,7 @@ export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) =>
     return r.ok && typeof r.value === "string" ? textView(r.value, extra) : null;
   }
   // Editable means propose_change would accept it.
-  const editable = (i: Item, tv?: TextView | null) => canEdit(i) && !unparsed(i) && (!isText(i) || (!!tv && tv.ok && !tv.secret));
+  const editable = (i: Item, tv?: TextView | null) => canEdit(i) && !unparsed(i) && (!isText(i) || (!!tv && tv.ok && !tv.secret && !tv.comments));
   const shown = (tv: TextView) => (!tv.ok ? null : tv.secret ? { frontmatter: tv.frontmatter, body: tv.body } : { text: tv.text });
 
   const summary = (i: Item, tv?: TextView | null) => ({
@@ -277,10 +261,10 @@ export function makeTools(getState: () => ToolState, onPropose: (p: Proposal) =>
           const fm = textView(r.value as string, extra);
           if (!fm.ok) return no("The frontmatter could not be parsed. Edit this file in the editor.");
           if (fm.secret) return no("This file has secrets in its frontmatter. Edit this file in the editor.");
+          if (fm.comments) return no("This file has comments in its frontmatter. Edit it in the editor.");
         }
         const merged = text ? mergeText(r.value as string, input.new_value as string, extra) : mergeProposal(r.value, input.new_value, t.keyPath, extra);
         if (!merged.ok) return no(merged.message);
-        if (text) merged.value = restoreComments(r.value as string, merged.value as string);
         const before = text ? (r.value as string) : pretty(r.value);
         const after = text ? (merged.value as string) : pretty(merged.value);
         if (before === after) return no("No change from the current value");
