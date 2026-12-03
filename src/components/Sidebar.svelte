@@ -1,16 +1,9 @@
 <script lang="ts">
   import { app } from "../lib/state.svelte";
-  import { href, route, type Page } from "../lib/router.svelte";
-  import Icon, { type IconName } from "./Icon.svelte";
+  import { href, route, PAGES } from "../lib/router.svelte";
+  import { PAGE_ICON, PAGE_LABEL } from "../lib/views/quickopen";
+  import Icon from "./Icon.svelte";
 
-  const links: [Page, string, IconName][] = [
-    ["home", "Home", "home"],
-    ["map", "Map", "map"],
-    ["effective", "Effective", "table"],
-    ["timeline", "Timeline", "clock"],
-    ["ask", "Ask Claude", "sparkle"],
-    ["preferences", "Preferences", "gear"],
-  ];
   const errors = $derived(app.findings.filter((f) => f.severity === "error").length);
   const warnings = $derived(app.findings.filter((f) => f.severity === "warning").length);
 </script>
@@ -18,10 +11,10 @@
 <aside>
   <div class="drag"></div>
   <nav>
-    {#each links as [page, label, icon]}
+    {#each PAGES as page}
       <a href={href(page)} class:active={route.page === page} aria-current={route.page === page ? "page" : undefined}>
-        <Icon name={icon} />
-        <span class="label">{label}</span>
+        <Icon name={PAGE_ICON[page]} />
+        <span class="label">{PAGE_LABEL[page]}</span>
         {#if page === "home"}
           {#if errors}<span class="badge err" role="img" aria-label="{errors} {errors === 1 ? 'error' : 'errors'}">{errors}</span>
           {:else if warnings}<span class="badge warn" role="img" aria-label="{warnings} {warnings === 1 ? 'warning' : 'warnings'}">{warnings}</span>{/if}

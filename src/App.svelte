@@ -11,6 +11,7 @@
   import Timeline from "./pages/Timeline.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import Onboarding from "./components/Onboarding.svelte";
+  import QuickOpen from "./components/QuickOpen.svelte";
 
   const desktop = getDesktop().then((d) => {
     if (isInstalled(d)) boot(d!);
@@ -47,6 +48,7 @@
               {:else}<Preferences />{/if}
             </div>
           </main>
+          <QuickOpen />
         </div>
       {:else}
         <div class="drag"></div>
