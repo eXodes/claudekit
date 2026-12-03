@@ -6,12 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@types/node": "^26.6.11",
     "svelte": "^5.60.0",
-    "typescript": "^7.0.2",
+    "svelte-check": "^4.7.9",
+    "typescript": "^5.9.3",
     "vite": "^8.4.1",
     "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"

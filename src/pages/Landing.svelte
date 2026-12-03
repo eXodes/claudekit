@@ -4,17 +4,19 @@
   let { desktop }: { desktop: ClaudeDesktop | null } = $props();
 
   type Offer = "available" | "installed" | "unavailable";
-  let state = $state<Offer>("unavailable");
+  let phase = $state<Offer>("unavailable");
   let canOpen = $state(false);
   let busy = $state(false);
 
   const offer = (s: string) => {
     if (s === "opened" || s === "cancelled") return;
-    state = s === "available" || s === "installed" ? s : "unavailable";
-    canOpen = state === "installed" && !!desktop?.install.open;
+    phase = s === "available" || s === "installed" ? s : "unavailable";
+    canOpen = phase === "installed" && !!desktop?.install.open;
   };
 
-  desktop?.install.state().then(offer, () => offer("unavailable"));
+  $effect(() => {
+    desktop?.install.state().then(offer, () => offer("unavailable"));
+  });
 
   const act = async () => {
     if (!desktop || busy) return;
@@ -46,8 +48,8 @@
   </p>
 
   <section class="cta">
-    {#if state === "available" || (state === "installed" && canOpen)}
-      <button onclick={act} disabled={busy}>{state === "available" ? "Install" : "Open in app"}</button>
+    {#if phase === "available" || (phase === "installed" && canOpen)}
+      <button onclick={act} disabled={busy}>{phase === "available" ? "Install" : "Open in app"}</button>
     {:else}
       <p class="note">
         {APP_NAME} works only as an installed app. Install it from the Claude desktop app on macOS.
