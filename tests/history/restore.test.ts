@@ -109,6 +109,34 @@ describe("restore", () => {
     expect((await planRestore(ctx, base.id, { path: S })).changes[0].touchesSecret).toBe(true);
   });
 
+  it("flags a secret when the file is deleted or recreated", async () => {
+    const S = "/Users/exo/.claude/settings.json";
+    const { host, ctx, base } = await setup({ [S]: JSON.stringify({ env: { TOKEN: "a" } }) });
+    await host.trash(S);
+    expect((await planRestore(ctx, base.id, { path: S })).changes[0]).toMatchObject({ current: null, touchesSecret: true });
+    await applyRestore(ctx, await planRestore(ctx, base.id, { path: S }));
+    const late = await ctx.store.append({ source: "drift", files: [{ path: S, before: await sha256(JSON.stringify({ env: { TOKEN: "a" } })), after: null }] });
+    await host.write(S, JSON.stringify({ env: { TOKEN: "b" } }));
+    expect((await planRestore(ctx, late.id, { path: S })).changes[0]).toMatchObject({ target: null, touchesSecret: true });
+  });
+
+  it("flags a secret under a keyed unit that was absent or null", async () => {
+    const { host, ctx, store } = await setup({ [CJ]: JSON.stringify({ mcpServers: { x: { env: { TOKEN: "t" } } } }) });
+    const e = await store.append({ source: "drift", files: [{ path: CJ, keyPath: ["theme"], before: null, after: null }] });
+    await writeJsonKey(ctx, CJ, ["theme"], "dark", undefined, "editor");
+    expect((await planRestore(ctx, e.id, { path: CJ, keyPath: ["theme"] })).changes[0].touchesSecret).toBe(false);
+    const m = await store.append({ source: "drift", files: [{ path: CJ, keyPath: ["mcpServers"], before: null, after: await store.put(JSON.stringify({ x: { env: { TOKEN: "t" } } }, null, 2)) }] });
+    host.files.set(CJ, JSON.stringify({ mcpServers: null }));
+    expect((await planRestore(ctx, m.id, { path: CJ, keyPath: ["mcpServers"] })).changes[0].touchesSecret).toBe(true);
+  });
+
+  it("never plans whole-file units for keyed paths", async () => {
+    const { host, ctx, base } = await setup({ [CJ]: JSON.stringify({ theme: "dark" }), [A]: "a1" });
+    host.files.set(CJ, "{}");
+    const plan = await planRestore(ctx, base.id, "all");
+    expect(plan.changes.map((c) => c.path)).not.toContain(CJ);
+  });
+
   it("does not flag non-secret changes", async () => {
     const S = "/Users/exo/.claude/settings.json";
     const { ctx, base } = await setup({ [S]: JSON.stringify({ theme: "dark" }) });

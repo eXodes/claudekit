@@ -71,6 +71,10 @@ async function serialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 type Plan = { next: string } | Fail;
 
+export async function withLock<T>(ctx: Ctx, path: string, fn: () => Promise<T>): Promise<T> {
+  return serialized(await realPath(ctx.host, path), fn);
+}
+
 async function commit(
   ctx: Ctx,
   path: string,
@@ -91,12 +95,11 @@ async function commit(
   async function run(real: string): Promise<WriteResult> {
     try {
       let unit: string[] | undefined;
-      if (keyPath) {
-        const units = ctx.keyedUnits?.(path);
-        if (units) {
-          unit = units.find((u) => u.length <= keyPath.length && u.every((k, i) => k === keyPath[i]));
-          if (!unit) return fail("invalid", `${keyPath.join(".")} is not a tracked unit of ${path}`);
-        }
+      const units = ctx.keyedUnits?.(path);
+      if (units && !keyPath) return fail("invalid", `${path} is tracked by key; write individual keys`);
+      if (units && keyPath) {
+        unit = units.find((u) => u.length <= keyPath.length && u.every((k, i) => k === keyPath[i]));
+        if (!unit) return fail("invalid", `${keyPath.join(".")} is not a tracked unit of ${path}`);
       }
       const current = await host.read(real);
       const p = await plan(current);

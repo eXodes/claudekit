@@ -1,6 +1,6 @@
 import { isSecretPath } from "../claude/redact";
 import { getAt, parseJson } from "../json/keypath";
-import { writeJsonKey, writeText, type Ctx, type Unrecorded, type WriteResult } from "../write";
+import { withLock, writeJsonKey, writeText, type Ctx, type Unrecorded, type WriteResult } from "../write";
 import { sha256 } from "./hash";
 import { unitContent } from "./unit";
 import { stateKey, type FileChange } from "./store";
@@ -12,12 +12,16 @@ type Unit = { path: string; keyPath?: string[] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+const isCont = (v: unknown) => typeof v === "object" && v !== null;
+
 function diffPaths(a: unknown, b: unknown, at: string[], out: string[][]) {
-  if (isObj(a) && isObj(b)) {
-    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) diffPaths(a[k], b[k], [...at, k], out);
-  } else if (Array.isArray(a) && Array.isArray(b)) {
-    for (let i = 0; i < Math.max(a.length, b.length); i++) diffPaths(a[i], b[i], [...at, String(i)], out);
-  } else if (JSON.stringify(a) !== JSON.stringify(b)) out.push(at);
+  if (isCont(a) || isCont(b)) {
+    const sameKind = isCont(a) && isCont(b) && Array.isArray(a) === Array.isArray(b);
+    if (!sameKind) out.push(at);
+    const keys = (v: unknown) => (isCont(v) ? Object.keys(v as object) : []);
+    const get = (v: unknown, k: string) => (isCont(v) ? (v as Record<string, unknown>)[k] : undefined);
+    for (const k of new Set([...keys(a), ...keys(b)])) diffPaths(get(a, k), get(b, k), [...at, k], out);
+  } else if (a !== b) out.push(at);
 }
 
 function touchesSecret(u: Unit, current: string | null, target: string | null): boolean {
@@ -66,7 +70,7 @@ export async function planRestore(ctx: Ctx, entryId: string, scope: Scope): Prom
 
   const changes: RestoreChange[] = [];
   for (const { target, ...u } of targets.values()) {
-    if (!inScope(u)) continue;
+    if (!inScope(u) || (!u.keyPath && ctx.keyedUnits?.(u.path))) continue;
     const content = await currentContent(ctx, u);
     const current = await hashOrNull(content);
     if (current === target) continue;
@@ -102,14 +106,16 @@ async function applyOne(ctx: Ctx, c: RestoreChange): Promise<Unrecorded> {
   const extra = { record: false } as const;
   if (!c.keyPath) {
     if (text !== null) return writeText(ctx, c.path, text, c.current, "restore", extra);
-    const now = await hashOrNull(await ctx.host.read(c.path));
-    if (now !== c.current) return { ok: false, reason: "conflict", message: "File changed on disk" };
-    try {
-      await ctx.host.trash(c.path);
-    } catch (e) {
-      return { ok: false, reason: "io", message: e instanceof Error ? e.message : String(e) };
-    }
-    return { ok: true, change: { path: c.path, before: c.current, after: null } };
+    return withLock(ctx, c.path, async (): Promise<Unrecorded> => {
+      const now = await hashOrNull(await ctx.host.read(c.path));
+      if (now !== c.current) return { ok: false, reason: "conflict", message: "File changed on disk" };
+      try {
+        await ctx.host.trash(c.path);
+      } catch (e) {
+        return { ok: false, reason: "io", message: e instanceof Error ? e.message : String(e) };
+      }
+      return { ok: true, change: { path: c.path, before: c.current, after: null } };
+    }).catch((e): Unrecorded => ({ ok: false, reason: "io", message: e instanceof Error ? e.message : String(e) }));
   }
   const raw = await ctx.host.read(c.path);
   const parsed = raw === null ? undefined : parseJson(raw);

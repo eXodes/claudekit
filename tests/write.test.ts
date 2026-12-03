@@ -208,6 +208,15 @@ describe("keyed files", () => {
     expect(await detectDrift(host, ctx.store, t)).toBeNull();
   });
 
+  it("refuses a whole-file write to a keyed file and stores nothing", async () => {
+    await keyed();
+    const text = host.files.get(CJ)!;
+    expect(await writeText(ctx, CJ, "{}", await sha256(text), "editor")).toMatchObject({ ok: false, reason: "invalid" });
+    expect(await writeText(ctx, CJ, "{}", await sha256(text), "restore", { record: false })).toMatchObject({ ok: false, reason: "invalid" });
+    expect(host.files.get(CJ)).toBe(text);
+    expect(await host.list("/app/history/blobs")).toEqual([]);
+  });
+
   it("refuses writes outside tracked units", async () => {
     await keyed();
     const before = host.files.get(CJ);
