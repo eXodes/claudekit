@@ -6,6 +6,9 @@ const USERINFO_RE = /\/\/[^\s\/?#]*:[^\s\/?#]*@/g;
 const QUERY_RE = /([?&])([\w.\-%\[\]]+)=([^&\s#"'<>]+)/g;
 const NAMED_RE = /(?<![\w.?&\-])((?:--?)?[A-Za-z_][\w.\-]*)=("[^"]*"|'[^']*'|\S+)/g;
 
+const SPACED_RE = /(?<![\w.\-])(--?[A-Za-z][\w.\-]*)([ \t]+)(?!-)("[^"]*"|'[^']*'|\S+)/g;
+const FLAG_RE = /^--?[A-Za-z][\w.\-]*$/;
+
 const extraCache = new Map<string, RegExp>();
 const extraRe = (p: string) => {
   let r = extraCache.get(p);
@@ -15,7 +18,7 @@ const extraRe = (p: string) => {
 const isKeyName = (name: string, extra?: string[]) => KEY_RE.test(name) || !!extra?.some((p) => extraRe(p).test(name));
 
 export function isSecretPath(keyPath: string[], extraPatterns?: string[]): boolean {
-  return keyPath.some((s, i) => (i < keyPath.length - 1 && (s === "env" || s === "headers")) || isKeyName(s, extraPatterns));
+  return keyPath.some((s, i) => (i < keyPath.length - 1 && (s.toLowerCase() === "env" || s.toLowerCase() === "headers")) || isKeyName(s, extraPatterns));
 }
 
 const redactStr = (s: string, extra?: string[]) =>
@@ -24,7 +27,11 @@ const redactStr = (s: string, extra?: string[]) =>
     .replace(PREFIX_RE, PH)
     .replace(BEARER_RE, `$1 ${PH}`)
     .replace(QUERY_RE, (m, sep, name, _v) => (isKeyName(name, extra) ? `${sep}${name}=${PH}` : m))
-    .replace(NAMED_RE, (m, name) => (isKeyName(name, extra) ? `${name}=${PH}` : m));
+    .replace(NAMED_RE, (m, name) => (isKeyName(name, extra) ? `${name}=${PH}` : m))
+    .replace(SPACED_RE, (m, name, sp) => (isKeyName(name, extra) ? `${name}${sp}${PH}` : m));
+
+const isKeyFlag = (v: unknown, extra?: string[]) => typeof v === "string" && FLAG_RE.test(v) && isKeyName(v, extra);
+const isSecretLeaf = (v: unknown) => typeof v === "string" ? v !== "" : typeof v === "number" || typeof v === "bigint";
 
 export function redactText(s: string): string {
   return redactStr(s);
@@ -32,9 +39,11 @@ export function redactText(s: string): string {
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-export function redactValue(v: unknown, keyPath: string[] = [], extra?: string[]): unknown {
-  if (typeof v === "string") return v !== "" && isSecretPath(keyPath, extra) ? PH : redactStr(v, extra);
-  if (Array.isArray(v)) return v.map((x, i) => redactValue(x, [...keyPath, String(i)], extra));
+export function redactValue(v: unknown, keyPath: string[] = [], extra?: string[], force = false): unknown {
+  if (isSecretLeaf(v) && (force || isSecretPath(keyPath, extra))) return PH;
+  if (typeof v === "string") return redactStr(v, extra);
+  if (Array.isArray(v))
+    return v.map((x, i) => redactValue(x, [...keyPath, String(i)], extra, typeof x === "string" && isKeyFlag(v[i - 1], extra) && !x.startsWith("-")));
   if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redactValue(x, [...keyPath, k], extra)]));
   return v;
 }
@@ -42,11 +51,16 @@ export function redactValue(v: unknown, keyPath: string[] = [], extra?: string[]
 type Merged = { ok: true; value: unknown } | { ok: false; message: string };
 const fail = (path: string[], why: string): Merged => ({ ok: false, message: `${why} at "${path.join(".") || "(root)"}"` });
 
-export function mergeProposal(real: unknown, proposed: unknown, keyPath: string[] = [], extra?: string[]): Merged {
+export function mergeProposal(real: unknown, proposed: unknown, keyPath: string[] = [], extra?: string[], force = false): Merged {
+  const secret = force || isSecretPath(keyPath, extra);
+  if (typeof proposed === "number" || typeof proposed === "bigint") {
+    if (secret && proposed !== real) return fail(keyPath, "Cannot set a secret value");
+    return { ok: true, value: proposed };
+  }
   if (typeof proposed === "string") {
     if (proposed === real) return { ok: true, value: proposed };
-    if (isSecretPath(keyPath, extra)) {
-      if (proposed === PH && typeof real === "string") return { ok: true, value: real };
+    if (secret) {
+      if (proposed === PH && (typeof real === "string" || typeof real === "number")) return { ok: true, value: real };
       return fail(keyPath, proposed === PH ? "Placeholder has no real secret to restore" : "Cannot set a secret value");
     }
     if (typeof real === "string" && proposed.includes(PH) && redactStr(real, extra) === proposed) return { ok: true, value: real };
@@ -57,7 +71,9 @@ export function mergeProposal(real: unknown, proposed: unknown, keyPath: string[
   if (Array.isArray(proposed)) {
     const out: unknown[] = [];
     for (let i = 0; i < proposed.length; i++) {
-      const r = mergeProposal(Array.isArray(real) ? real[i] : undefined, proposed[i], [...keyPath, String(i)], extra);
+      const x = proposed[i];
+      const pair = typeof x === "string" && isKeyFlag(proposed[i - 1], extra) && !x.startsWith("-");
+      const r = mergeProposal(Array.isArray(real) ? real[i] : undefined, x, [...keyPath, String(i)], extra, pair);
       if (!r.ok) return r;
       out.push(r.value);
     }

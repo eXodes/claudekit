@@ -116,3 +116,38 @@ describe("mergeProposal", () => {
     expect(mergeProposal({ cust: "s" }, { cust: R }, [], ["^cust"])).toEqual({ ok: true, value: { cust: "s" } });
   });
 });
+
+describe("flag-value pairs, case, numbers", () => {
+  it("redacts separate-element flag values", () => {
+    expect(redactValue({ args: ["--api-key", "abc123", "--port", "80", "--token", "--x"] })).toEqual({
+      args: ["--api-key", R, "--port", "80", "--token", "--x"],
+    });
+  });
+  it("redacts space-separated flags in text", () => {
+    expect(redactText("run --password hunter2 --token 'a b' --port 80 -v")).toBe(`run --password ${R} --token ${R} --port 80 -v`);
+    expect(redactText(redactText("--token abc"))).toBe(`--token ${R}`);
+  });
+  it("treats env/headers case-insensitively", () => {
+    expect(isSecretPath(["a", "ENV", "X"])).toBe(true);
+    expect(isSecretPath(["a", "Headers", "X"])).toBe(true);
+  });
+  it("redacts numbers under secret paths but not booleans", () => {
+    expect(redactValue({ env: { PIN: 1234, ON: true }, apiKey: 99, port: 80 })).toEqual({ env: { PIN: R, ON: true }, apiKey: R, port: 80 });
+  });
+  it("merges args pairs by position", () => {
+    const real = { args: ["--api-key", "abc123", "--port", "80"] };
+    expect(mergeProposal(real, redactValue(real))).toEqual({ ok: true, value: real });
+    const edited = { args: ["--api-key", R, "--port", "81"] };
+    expect(mergeProposal(real, edited)).toEqual({ ok: true, value: { args: ["--api-key", "abc123", "--port", "81"] } });
+    const r = mergeProposal(real, { args: ["--api-key", "new", "--port", "80"] });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toContain("args.1");
+    expect(mergeProposal(real, { args: ["--token", "newsecret"] }).ok).toBe(false);
+  });
+  it("merges numbers", () => {
+    const real = { env: { PIN: 1234 } };
+    expect(mergeProposal(real, redactValue(real))).toEqual({ ok: true, value: real });
+    expect(mergeProposal(real, { env: { PIN: 5 } }).ok).toBe(false);
+    expect(mergeProposal({}, { apiKey: 5 }).ok).toBe(false);
+  });
+});
