@@ -26,12 +26,13 @@
   import { getSample, type Sample, type SampleError, type SampleMessage } from "../lib/platform/claude";
   import { makeTools, sampleOptions } from "../lib/claude/tools";
   import ProposalCard from "../components/ProposalCard.svelte";
+  import Markdown from "../components/Markdown.svelte";
 
   const INSTRUCTIONS = `You are the assistant inside ClaudeKit, a Mac app for viewing and editing Claude Code and Claude Desktop configuration.
 Use the tools to look at the user's config: list_items, read_item and list_findings. Secrets are replaced by ‹redacted›. Never ask for them.
 To suggest an edit, call propose_change. The user sees each proposal as a diff card and decides whether to apply it. You cannot write files yourself. Keep ‹redacted› exactly where it appears so the real value is kept.
 Plugins, skills, MCP servers and extensions cannot be edited here. For those, tell the user which action to use on the item (add, remove, enable, disable).
-Answer in plain text with short paragraphs or simple lists. Refer to items by name and file.`;
+Answer in short paragraphs. You may use simple Markdown: **bold**, \`code\`, - or 1. lists, and \`\`\` fenced blocks. Refer to items by name and file.`;
 
   let sample = $state<Sample | null | undefined>(undefined);
   getSample().then((s) => (sample = s));
@@ -114,7 +115,7 @@ Answer in plain text with short paragraphs or simple lists. Refer to items by na
       {#each turns as t (t.id)}
         <div class="you">{t.prompt}</div>
         <div class="answer">
-          {#if t.text}<p class="text">{t.text}</p>{:else if t.status === "running"}<p class="muted">Thinking…</p>{/if}
+          {#if t.text}<Markdown text={t.text} />{:else if t.status === "running"}<p class="muted">Thinking…</p>{/if}
           {#each t.rejected as r}<p class="callout warn">A proposed change was refused: {r}</p>{/each}
           {#each t.proposals as p}<ProposalCard proposal={p} prompt={t.prompt} />{/each}
           {#if t.status === "stopped"}<p class="muted">Stopped.</p>{/if}
@@ -176,9 +177,6 @@ Answer in plain text with short paragraphs or simple lists. Refer to items by na
   .answer {
     display: grid;
     gap: var(--s2);
-  }
-  .text {
-    white-space: pre-wrap;
   }
   .compose {
     display: flex;
