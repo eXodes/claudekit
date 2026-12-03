@@ -73,8 +73,9 @@ Managed/enterprise policy files: read-only and shown if present. Never written.
 - Can be **added, removed, enabled and disabled** from the app. Their contents (a plugin's hooks, a skill's body, an MCP server's command) are **read-only** in the inspector.
 - Rule of thumb: anything Claude Code or Claude Desktop lets you do through its settings, the app can do too. The builder maps these actions to the same config keys and commands the official tools use, from current docs.
 - Plugin install folders are not tracked by history; the enable/disable/add/remove state in settings is.
+- Per-project MCP on/off (Exo confirmed): each tracked project lists the MCP servers that apply (user, local, `.mcp.json`, and claude.ai connectors named only in the arrays). Enable/disable for user, local and connector entries patches `~/.claude.json` `projects[path].enabledMcpServers` / `disabledMcpServers` (both kept consistent, one history entry). These two key paths are the only `~/.claude.json` keys besides `mcpServers` the app writes; `.mcp.json` servers keep the `enabledMcpjsonServers` / `disabledMcpjsonServers` route.
 
-**Projects (Exo's call):** opt-in. On first launch the app suggests projects from `~/.claude.json` (skipping paths that no longer exist), and Exo ticks which to track. Preferences lets Exo add and remove tracked projects at any time.
+**Projects (Exo's call):** opt-in. On first launch the app suggests projects from `~/.claude.json` (skipping paths that no longer exist and the home directory itself), and Exo ticks which to track. Preferences lets Exo add and remove tracked projects at any time.
 
 **OS (Exo's call):** macOS first (daily driver). Windows is a later phase: keep paths behind one platform module, but test and ship macOS only for v1.
 
