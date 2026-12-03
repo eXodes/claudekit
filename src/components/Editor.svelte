@@ -124,7 +124,7 @@
     font-size: 1.1rem;
   }
   code {
-    color: var(--muted);
+    color: var(--text-2);
     font-size: 12px;
     word-break: break-all;
   }

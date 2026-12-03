@@ -45,7 +45,7 @@
           <li>
             <span class="dot {r.severity}"></span>
             {#if r.exists}<a class="name" href={href("home", r.itemId)}>{r.name}</a>{:else}<span class="name">{r.name}</span>{/if}
-            <span class="muted msg">{r.message}</span>
+            <span class="muted message">{r.message}</span>
             {#if r.file}<span class="faint path" title={r.file}>{shortPath(r.file, home)}</span>{/if}
           </li>
         {/each}
@@ -59,7 +59,7 @@
       <ul>
         {#each entries.slice(0, 5) as e (e.id)}
           <li class="muted">
-            <span class="msg">
+            <span class="message">
               {sourceLabel(e)} · {relativeTime(e.ts, Date.now())} · {e.files.length === 1 ? shortPath(e.files[0].path, home) : `${e.files.length} files`}
             </span>
           </li>
@@ -110,7 +110,7 @@
     max-width: 40%;
     font-weight: 500;
   }
-  .msg {
+  .message {
     flex: 1;
   }
   .path {

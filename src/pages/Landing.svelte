@@ -160,8 +160,8 @@
     padding: var(--s2) var(--s5);
     border: 0;
     border-radius: var(--r-md);
-    background: var(--accent-600);
-    color: #fff;
+    background: var(--primary);
+    color: var(--on-primary);
     cursor: pointer;
   }
   button:disabled {

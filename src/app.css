@@ -33,7 +33,6 @@
   --text-2: var(--grey-600);
   /* text-3 steps clear 4.5:1 on bg, panel and side in their scheme */
   --text-3: var(--grey-550);
-  --muted: var(--text-2);
   --accent: var(--accent-500);
   /* accent-500 with white text is only 3.9:1; these pairs clear 4.5:1 in both schemes */
   --primary: var(--accent-600);
