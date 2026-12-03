@@ -1,6 +1,7 @@
 /*
 !/.gitignore
 !/docs/
+!/.github/
 !/src/
 !/tests/
 !/index.html
