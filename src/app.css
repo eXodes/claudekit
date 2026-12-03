@@ -241,7 +241,7 @@ pre {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--link);
   cursor: pointer;
 }
 .link-btn:hover:not(:disabled) {

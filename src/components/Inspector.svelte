@@ -220,12 +220,10 @@
   .actions .danger {
     margin-left: auto;
   }
-  /* app.css .link-btn uses --accent, which fails AA as link text */
   .actions .link-btn {
     display: inline-flex;
     align-items: center;
     gap: var(--s1);
-    color: var(--link);
     text-decoration: none;
   }
   .add {
