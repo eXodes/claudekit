@@ -1,0 +1,27 @@
+src/lib/views/markdown.ts
+  s_e3c75621eca225::t_b36d7be5ce9705 1-83
+src/components/Markdown.svelte
+  s_e3c75621eca225::t_31bb927008b6ec 1-13,15-65
+  s_e3c75621eca225::t_30a1a1dc1a75c3 14
+src/pages/Ask.svelte
+  s_e3c75621eca225::t_3484648ca7e40e 35
+  s_e3c75621eca225::t_f230762523a238 29,118
+tests/views/markdown.test.ts
+  s_e3c75621eca225::t_0a03a9d9411ef6 1-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fb79bdb057b60cd79f069bd6ade13b8832593988",
+  "prompts": {},
+  "sessions": {
+    "s_e3c75621eca225": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c153c74e-1a24-45ee-b89d-11364249e2be",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Exo Des <9076458+eXodes@users.noreply.github.com>"
+    }
+  }
+}
