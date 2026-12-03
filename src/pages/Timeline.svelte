@@ -15,7 +15,7 @@
   let now = $state(Date.now());
   let limit = $state(PAGE);
   let open = $state<Record<string, boolean>>({});
-  let restoring = $state<{ entryId: string; scope: Scope; title: string } | null>(null);
+  let restoring = $state<{ entryId: string; scope: Scope; title: string; undo?: boolean } | null>(null);
 
   const file = $derived(route.param);
   const shown = $derived(filterEntries(entries, file));
