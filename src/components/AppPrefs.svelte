@@ -2,7 +2,7 @@
   import { app } from "../lib/state.svelte";
   import { CHECKS } from "../lib/checks";
   import { expandHome } from "../lib/platform/host";
-  import { suggestProjects } from "../lib/scan/projects";
+  import { isHome, suggestProjects } from "../lib/scan/projects";
 
   const snap = () => {
     const { claude, disabledChecks, driftMs, retention, redactPatterns } = $state.snapshot(app.prefs);
@@ -94,6 +94,7 @@
   async function addPath() {
     const p = expandHome(app.host.home, newPath.trim()).replace(/\/+$/, "");
     if (!p.startsWith("/")) return void (trackMsg = "Use a full path, like ~/work/app");
+    if (isHome(app.host.home, p)) return void (trackMsg = "Pick a project folder, not your home folder");
     if (app.prefs.projects.includes(p)) return void (trackMsg = "Already tracked");
     const st = await app.host.stat(p);
     if (!st?.isDir) return void (trackMsg = "Folder not found");
