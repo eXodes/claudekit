@@ -320,6 +320,9 @@ describe("lone CR line endings", () => {
     "---\r\nname: a\r\nenv:\r  DB: hunter2\r\n---\r\nbody\r\n",
     "---\rname: a\renv:\r  DB: hunter2\r---\rbody\r",
     "# notes\rDB: hunter2\n",
+    "---\nname: a\nenv:\u2028  DB: hunter2\n---\nbody\n",
+    "---\nname: a\nenv:\u2029  DB: hunter2\n---\nbody\n",
+    "---\nname: a\nenv:\u0085  DB: hunter2\n---\nbody\n",
   ];
   const F = "/Users/exo/.claude/agents";
   const agents = cases.map((_, n) => item({ id: `r${n}`, kind: "agent", name: `r${n}`, file: `${F}/r${n}.md`, value: { frontmatter: {}, body: "" } }));
@@ -346,7 +349,7 @@ describe("lone CR line endings", () => {
 
 describe("explicit-key and colon flow items", () => {
   it("hides the key whole and marks the file secret", () => {
-    for (const v of ["[x, ? DB : hunter2]", "[?DB]", "[x, a:\tb]", "[x, a:]", "[x, my DB: hunter2]"]) {
+    for (const v of ["[x, ? DB : hunter2]", "[?DB]", "[x, a:\tb]", "[x, a:]", "[x, my DB: hunter2]", '[x, "DB":"hunter2"]', "[x, 'DB':'hunter2']", '[x, "DB" :"hunter2"]']) {
       const tv = textView(`---\ntools: ${v}\n---\nb\n`);
       expect(tv, v).toMatchObject({ secret: true, frontmatter: { tools: PH } });
       expect(JSON.stringify(tv), v).not.toContain("hunter2");

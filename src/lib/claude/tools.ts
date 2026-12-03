@@ -95,15 +95,15 @@ const isComment = (l: string) => l.trim().startsWith("#");
 // A flow list of plain scalars parses cleanly; maps, nested lists and `key: value` items do not.
 const plainFlowList = (v: string) => {
   const inner = v.slice(1, -1);
-  return v.endsWith("]") && !/[{[\]]/.test(inner) && !inner.split(",").some((x) => x.trim().startsWith("?") || /:(\s|$)/.test(x.trim()));
+  return v.endsWith("]") && !/[{[\]]/.test(inner) && !inner.split(",").some((x) => x.trim().startsWith("?") || /:(\s|$)|["']\s*:/.test(x.trim()));
 };
 
 // Frontmatter can hold env or headers under names that line redaction misses, and the parser flattens nested
 // maps and flow maps into strings. Those keys are hidden whole and the file is shown only structured.
 // Frontmatter comments are never sent.
 export function textView(text: string, extra: string[] = []): TextView {
-  // A lone CR is a line break to YAML but not to the line scanning here.
-  if (/\r(?!\n)/.test(text)) return { ok: false, error: "unsupported line endings" };
+  // Lone CR and Unicode line separators break lines for YAML but not for the line scanning here.
+  if (/\r(?!\n)|[\u2028\u2029\u0085]/.test(text)) return { ok: false, error: "unsupported line endings" };
   const fm = parseFrontmatter(text);
   if (!fm.ok) return { ok: false, error: "invalid frontmatter" };
   const nested = new Set<string>();
