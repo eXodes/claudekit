@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { keepsSecrets, makeTools, mergeText, sampleOptions, textView, type Proposal, type SampleTool } from "../../src/lib/claude/tools";
+import { keepsSecrets, makeTools, mergeText, restoreComments, sampleOptions, textView, type Proposal, type SampleTool } from "../../src/lib/claude/tools";
 import type { Item } from "../../src/lib/scan/model";
 import type { Finding } from "../../src/lib/checks";
 import { parseFrontmatter } from "../../src/lib/scan/frontmatter";
@@ -192,7 +192,7 @@ describe("frontmatter and preview leak paths", () => {
     '---\nname: a\nmcpServers: {"x": {"env": {"DB_PASS": "hunter2"}}}\n---\nbody\n',
     "---\nname: a\nmcpServers: [{env: {DB_PASS: hunter2}}]\n---\nbody\n",
     "---\nname: a\nmcpServers:\n  - env: {DB_PASS: hunter2}\n---\nbody\n",
-    "---\nname: a\n# connection hunter2\n---\nbody\n",
+    "---\nname: a\n# DB_PASS: hunter2\n---\nbody\n",
   ];
   const MEM = "/Users/exo/work/app/CLAUDE.md";
   const MEM_TEXT = "---\nenv:\n  DB: hunter2\n---\n# App\n";
@@ -242,5 +242,37 @@ describe("frontmatter and preview leak paths", () => {
 describe("textView", () => {
   it("keeps plain frontmatter as line-redacted text", () => {
     expect(textView("---\nname: a\ntools: Read, Grep\n---\nbody\n")).toEqual({ ok: true, secret: false, text: "---\nname: a\ntools: Read, Grep\n---\nbody\n" });
+  });
+});
+
+describe("scalar flow lists and comments", () => {
+  const T = "/Users/exo/.claude/agents/t.md";
+  const TEXT = '---\nname: t\n# reviewed by Exo\ntools: [Read, Grep, "Bash(git:*)"]\n---\nDo it.\n';
+  const ag = item({ id: "t", kind: "agent", name: "t", file: T, value: { frontmatter: {}, body: "" } });
+  const onPropose = vi.fn<(p: Proposal) => void>();
+  const tools = makeTools(() => ({ items: [ag], findings: [], read: async (p: string) => (p === T ? TEXT : null) }), onPropose, []);
+  const tool = (n: string) => tools.find((x) => x.name === n) as SampleTool;
+
+  it("a plain flow list stays visible and proposable, a plain comment is dropped but kept on write", async () => {
+    const out = (await tool("read_item").execute({ item_id: "t" })) as { text: string; editable: boolean };
+    expect(out.editable).toBe(true);
+    expect(out.text).toContain('tools: [Read, Grep, "Bash(git:*)"]');
+    expect(out.text).not.toContain("reviewed by");
+    const r = (await tool("propose_change").execute({ item_id: "t", new_value: out.text.replace("Do it.", "Do it well."), reason: "" })) as { ok: boolean };
+    expect(r.ok).toBe(true);
+    expect(onPropose.mock.calls[0][0].after).toBe(TEXT.replace("Do it.", "Do it well."));
+  });
+
+  it("only secret-looking comments or non-scalar flow lists mark the file secret", () => {
+    expect(textView("---\nname: a\n# plain note\n---\nb\n")).toMatchObject({ secret: false, text: "---\nname: a\n---\nb\n" });
+    expect(textView("---\nname: a\n# DB_PASS: hunter2\n---\nb\n")).toMatchObject({ secret: true });
+    expect(textView("---\ntools: [Read, Grep]\n---\nb\n")).toMatchObject({ secret: false });
+    expect(textView("---\ntools: [Read, [Grep]]\n---\nb\n")).toMatchObject({ secret: true });
+    expect(textView("---\ntools: [a: b]\n---\nb\n")).toMatchObject({ secret: true });
+  });
+
+  it("restoreComments puts comments back after their anchor or at the end", () => {
+    expect(restoreComments("---\na: 1\n# c\nb: 2\n---\nx", "---\na: 3\nb: 2\n---\nx")).toBe("---\na: 3\nb: 2\n# c\n---\nx");
+    expect(restoreComments("---\n# top\na: 1\n---\nx", "---\na: 2\n---\nx")).toBe("---\n# top\na: 2\n---\nx");
   });
 });

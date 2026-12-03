@@ -269,8 +269,9 @@ describe("pass, pwd and credential key names", () => {
     expect(redactValue({ passive: "yes", password: "hunter2" })).toEqual({ passive: "yes", password: R });
     expect(isSecretPath(["passiveMode"])).toBe(false);
   });
-  it("collateral: names containing pass are treated as secret", () => {
-    expect(isSecretPath(["bypassPermissions"])).toBe(true);
-    expect(redactValue({ compass: "north" })).toEqual({ compass: R });
+  it("common pass words are not secret", () => {
+    for (const k of ["bypassPermissions", "disableBypassPermissionsMode", "compass", "passthrough", "passthru"]) expect(isSecretPath([k]), k).toBe(false);
+    expect(redactValue({ compass: "north", passthrough: "x" })).toEqual({ compass: "north", passthrough: "x" });
+    for (const k of ["DB_PASS", "password", "passphrase"]) expect(isSecretPath([k]), k).toBe(true);
   });
 });
