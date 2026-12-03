@@ -319,3 +319,67 @@ describe("units tracked after the baseline", () => {
     expect(plan.skipped).toMatchObject([{ path: CJ, keyPath: ["b"] }]);
   });
 });
+
+describe("after prune", () => {
+  const MD = "/Users/exo/.claude/CLAUDE.md";
+  const S = "/Users/exo/.claude/settings.json";
+
+  it("leaves units without remaining entries alone", async () => {
+    const { host, ctx, store } = await setup({ [MD]: "rules\n", [S]: '{"a":1}' });
+    const e1 = await edit(ctx, S, '{"a":2}');
+    await edit(ctx, S, '{"a":3}');
+    await store.prune({ maxEntries: 2 });
+    const plan = await planRestore(ctx, e1.id, "all");
+    expect(plan.changes).toEqual([{ path: S, current: await sha256('{"a":3}'), target: await sha256('{"a":2}'), touchesSecret: false }]);
+    expect(plan.skipped).toEqual([]);
+    expect((await planUndo(ctx, e1.id)).changes.map((c) => c.path)).toEqual([S]);
+    expect(host.files.get(MD)).toBe("rules\n");
+  });
+
+  it("leaves keyed units without remaining entries alone", async () => {
+    const host = createMemoryHost({ [CJ]: JSON.stringify({ mcpServers: { x: { command: "x" } }, theme: "dark" }) });
+    const store = await HistoryStore.open(host, "/data");
+    const ctx: Ctx = { host, store, keyedUnits: () => [["mcpServers"], ["theme"]] };
+    await store.append({
+      source: "baseline",
+      files: [
+        { path: CJ, keyPath: ["mcpServers"], before: null, after: await store.put(JSON.stringify({ x: { command: "x" } }, null, 2)) },
+        { path: CJ, keyPath: ["theme"], before: null, after: await store.put('"dark"') },
+      ],
+    });
+    const w = await writeJsonKey(ctx, CJ, ["theme"], "light", "dark", "editor");
+    if (!w.ok) throw new Error(w.message);
+    await writeJsonKey(ctx, CJ, ["theme"], "blue", "light", "editor");
+    await store.prune({ maxEntries: 2 });
+    const plan = await planRestore(ctx, w.entry.id, "all");
+    expect(plan.changes).toMatchObject([{ path: CJ, keyPath: ["theme"], target: await sha256('"light"') }]);
+    expect((await applyRestore(ctx, plan)).ok).toBe(true);
+    expect(JSON.parse(host.files.get(CJ)!)).toEqual({ mcpServers: { x: { command: "x" } }, theme: "light" });
+  });
+
+  it("uses the before of the oldest remaining entry for a unit first touched later", async () => {
+    const { host, ctx, store } = await setup({ [A]: "a1", [B]: "b1" });
+    const e1 = await edit(ctx, B, "b2");
+    await edit(ctx, A, "a2");
+    await edit(ctx, A, "a3");
+    await store.prune({ maxEntries: 3 });
+    const plan = await planRestore(ctx, e1.id, "all");
+    expect(plan.changes).toEqual([{ path: A, current: await sha256("a3"), target: await sha256("a1"), touchesSecret: false }]);
+    expect((await applyRestore(ctx, plan)).ok).toBe(true);
+    expect([host.files.get(A), host.files.get(B)]).toEqual(["a1", "b2"]);
+    expect(host.trashed).toEqual([]);
+  });
+
+  it("undo of the oldest remaining entry reverts to its before and touches nothing else", async () => {
+    const { host, ctx, store } = await setup({ [MD]: "rules\n", [S]: '{"a":1}' });
+    await edit(ctx, S, '{"a":2}');
+    const e2 = await edit(ctx, S, '{"a":3}');
+    await store.prune({ maxEntries: 1 });
+    const plan = await planUndo(ctx, e2.id);
+    expect(plan.changes).toMatchObject([{ path: S, target: await sha256('{"a":2}') }]);
+    expect((await applyRestore(ctx, plan)).ok).toBe(true);
+    expect(host.files.get(S)).toBe('{"a":2}');
+    expect(host.files.get(MD)).toBe("rules\n");
+    expect(host.trashed).toEqual([]);
+  });
+});

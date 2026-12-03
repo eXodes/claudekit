@@ -3,7 +3,7 @@ import { getAt, parseJson } from "../json/keypath";
 import { withLock, writeJsonKey, writeText, type Ctx, type Unrecorded, type WriteResult } from "../write";
 import { sha256 } from "./hash";
 import { unitContent } from "./unit";
-import { stateKey, type FileChange, type Source } from "./store";
+import { stateKey, type Entry, type FileChange } from "./store";
 
 export type RestoreChange = { path: string; keyPath?: string[]; current: string | null; target: string | null; touchesSecret: boolean };
 export type Skipped = { path: string; keyPath?: string[]; reason: "not tracked then" };
@@ -46,42 +46,25 @@ export async function currentContent(ctx: Ctx, u: Unit): Promise<string | null> 
 
 const hashOrNull = (t: string | null) => (t === null ? null : sha256(t));
 
-export async function planRestore(ctx: Ctx, entryId: string, scope: Scope): Promise<RestorePlan> {
-  const all = (await ctx.store.entries()).reverse();
-  const idx = all.findIndex((e) => e.id === entryId);
-  if (idx < 0) throw new Error(`Unknown history entry ${entryId}`);
+const unitOf = (f: FileChange): Unit => ({ path: f.path, ...(f.keyPath ? { keyPath: f.keyPath } : {}) });
 
-  const targets = new Map<string, Unit & { target: string | null }>();
-  for (const e of all.slice(0, idx + 1))
-    for (const f of e.files) targets.set(stateKey(f.path, f.keyPath), { path: f.path, ...(f.keyPath ? { keyPath: f.keyPath } : {}), target: f.after });
-  // units first seen after the entry did not exist then
-  for (const u of ctx.store.knownUnits()) {
-    const k = stateKey(u.path, u.keyPath);
-    if (!targets.has(k)) targets.set(k, { ...u, target: null });
-  }
-  for (const e of all.slice(idx + 1))
+// State of every unit just after all[pos] (pos -1 is before the first entry); units untouched after pos are left alone.
+async function planAt(ctx: Ctx, all: Entry[], pos: number, want: (u: Unit) => boolean): Promise<RestorePlan> {
+  const targets = new Map<string, Unit & { target: string | null; baseline?: true }>();
+  for (const e of all.slice(0, pos + 1)) for (const f of e.files) targets.set(stateKey(f.path, f.keyPath), { ...unitOf(f), target: f.after });
+  for (const e of all.slice(pos + 1))
     for (const f of e.files) {
       const k = stateKey(f.path, f.keyPath);
-      if (!targets.has(k)) targets.set(k, { path: f.path, ...(f.keyPath ? { keyPath: f.keyPath } : {}), target: null });
+      if (!targets.has(k)) targets.set(k, { ...unitOf(f), target: f.before, ...(f.before === null && e.source === "baseline" ? { baseline: true as const } : {}) });
     }
-
-  const inScope = (u: Unit) =>
-    scope === "all" ||
-    ((scope.path === undefined || scope.path === u.path) && (scope.keyPath === undefined || stateKey(u.path, u.keyPath) === stateKey(u.path, scope.keyPath)));
-
-  const upTo = new Set<string>();
-  for (const e of all.slice(0, idx + 1)) for (const f of e.files) upTo.add(stateKey(f.path, f.keyPath));
-  const firstSource = new Map<string, Source>();
-  for (const e of all) for (const f of e.files) if (!firstSource.has(stateKey(f.path, f.keyPath))) firstSource.set(stateKey(f.path, f.keyPath), e.source);
 
   const changes: RestoreChange[] = [];
   const skipped: Skipped[] = [];
-  for (const { target, ...u } of targets.values()) {
-    if (!inScope(u) || (!u.keyPath && ctx.keyedUnits?.(u.path))) continue;
+  for (const { target, baseline, ...u } of targets.values()) {
+    if (!want(u) || (!u.keyPath && ctx.keyedUnits?.(u.path))) continue;
     const content = await currentContent(ctx, u);
-    const k = stateKey(u.path, u.keyPath);
     // tracking started after that point: the unit existed then, we just were not watching it
-    if (target === null && !upTo.has(k) && firstSource.get(k) === "baseline") {
+    if (baseline) {
       if (content !== null) skipped.push({ ...u, reason: "not tracked then" });
       continue;
     }
@@ -93,35 +76,26 @@ export async function planRestore(ctx: Ctx, entryId: string, scope: Scope): Prom
   return { changes, skipped };
 }
 
-// Reverts one entry's files and units to their state as of the previous log entry.
-export async function planUndo(ctx: Ctx, entryId: string): Promise<RestorePlan> {
+async function locate(ctx: Ctx, entryId: string) {
   const all = (await ctx.store.entries()).reverse();
   const idx = all.findIndex((e) => e.id === entryId);
   if (idx < 0) throw new Error(`Unknown history entry ${entryId}`);
-  const entry = all[idx];
-  const changes = new Map<string, RestoreChange>();
-  const skipped = new Map<string, Skipped>();
-  for (const f of entry.files) {
-    const u: Unit = { path: f.path, ...(f.keyPath ? { keyPath: f.keyPath } : {}) };
-    const key = stateKey(u.path, u.keyPath);
-    if (changes.has(key)) continue;
-    if (idx > 0) {
-      const p = await planRestore(ctx, all[idx - 1].id, u);
-      for (const c of p.changes) changes.set(stateKey(c.path, c.keyPath), c);
-      for (const x of p.skipped) skipped.set(stateKey(x.path, x.keyPath), x);
-      continue;
-    }
-    if (f.before === null && entry.source === "baseline") {
-      if ((await currentContent(ctx, u)) !== null) skipped.set(key, { ...u, reason: "not tracked then" });
-      continue;
-    }
-    const content = await currentContent(ctx, u);
-    const current = await hashOrNull(content);
-    if (current === f.before) continue;
-    const targetContent = f.before === null ? null : await ctx.store.get(f.before);
-    changes.set(key, { ...u, current, target: f.before, touchesSecret: touchesSecret(u, content, targetContent) });
-  }
-  return { changes: [...changes.values()], skipped: [...skipped.values()] };
+  return { all, idx };
+}
+
+export async function planRestore(ctx: Ctx, entryId: string, scope: Scope): Promise<RestorePlan> {
+  const { all, idx } = await locate(ctx, entryId);
+  return planAt(ctx, all, idx, (u) =>
+    scope === "all" ||
+    ((scope.path === undefined || scope.path === u.path) && (scope.keyPath === undefined || stateKey(u.path, u.keyPath) === stateKey(u.path, scope.keyPath))),
+  );
+}
+
+// Reverts one entry's units to their state as of the previous log entry.
+export async function planUndo(ctx: Ctx, entryId: string): Promise<RestorePlan> {
+  const { all, idx } = await locate(ctx, entryId);
+  const units = new Set(all[idx].files.map((f) => stateKey(f.path, f.keyPath)));
+  return planAt(ctx, all, idx - 1, (u) => units.has(stateKey(u.path, u.keyPath)));
 }
 
 export async function applyRestore(ctx: Ctx, plan: RestorePlan): Promise<WriteResult> {
