@@ -1,0 +1,34 @@
+CLAUDE.md
+  s_4f1595c5636474::t_6ffeba7647fd2b 9
+.github/workflows/ci.yml
+  s_4f1595c5636474::t_5b709b28dbed09 16-17
+  s_4f1595c5636474::t_dbb00d57d0bd2a 1-15,18-24
+.gitignore
+  s_4f1595c5636474::t_b0f4e7cc444b4c 12
+.claude/skills/publish-artifact/SKILL.md
+  s_4f1595c5636474::t_9da45f39d41ea6 3,15,20-22
+  s_4f1595c5636474::t_9925c642e74be5 1-2,4-14,16-19,23-38
+docs/superpowers/specs/2026-12-04-artifact-deploy-design.md
+  s_4f1595c5636474::t_b169cede43ee20 25-26,33-52,56-57,60-65,69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "03fd2709fccda86a7ee19fd0c4d218df0c695abd",
+  "prompts": {},
+  "humans": {
+    "h_88d401a01dbd20": {
+      "author": "Exo Des <9076458+eXodes@users.noreply.github.com>"
+    }
+  },
+  "sessions": {
+    "s_4f1595c5636474": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12ad9f3b-acb4-4e2a-a626-91c5fecde4da",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
