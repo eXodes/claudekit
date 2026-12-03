@@ -102,8 +102,7 @@ body {
   outline-offset: 2px;
 }
 
-button,
-.button {
+:where(button, .button) {
   font: inherit;
   padding: var(--s1) var(--s3);
   border: 1px solid var(--line);
@@ -114,7 +113,7 @@ button,
   cursor: default;
   -webkit-app-region: no-drag;
 }
-/* :where keeps hover at element specificity so .link-btn and component rules win */
+/* Base and hover sit at zero specificity: hover wins by order, and any class or component rule beats both. */
 :where(button:hover:not(:disabled), .button:hover) {
   background: var(--hover);
 }
@@ -217,6 +216,9 @@ pre {
 }
 .callout p {
   margin: 0;
+}
+.callout b {
+  font-weight: 600;
 }
 .callout.err {
   color: var(--err);
