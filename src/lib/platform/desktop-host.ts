@@ -25,6 +25,7 @@ export async function createDesktopHost(d: ClaudeDesktop): Promise<Host> {
       return es.map((e) => ({ name: e.name, isDir: e.isDirectory, isFile: e.isFile }));
     },
     trash: (p) => d.shell.trashItem(x(p)),
+    remove: (p) => d.fs.rm(x(p), { force: true }),
     async exec(cmd, cwd) {
       const r = await d.childProcess.exec(cmd, cwd ? { cwd: x(cwd) } : undefined);
       return { stdout: r.stdout, stderr: r.stderr, code: r.code };

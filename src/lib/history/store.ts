@@ -70,7 +70,7 @@ export class HistoryStore {
     let removed = 0;
     for (const f of await this.host.list(`${this.dir}/blobs`)) {
       if (!f.isFile || live.has(f.name)) continue;
-      await this.host.trash(`${this.dir}/blobs/${f.name}`);
+      await this.host.remove(`${this.dir}/blobs/${f.name}`);
       removed++;
     }
     return removed;

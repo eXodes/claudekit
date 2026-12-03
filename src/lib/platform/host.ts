@@ -13,6 +13,7 @@ export interface Host {
   stat(path: string): Promise<{ size: number; mtimeMs: number; isDir: boolean; isLink: boolean } | null>;
   list(dir: string): Promise<{ name: string; isDir: boolean; isFile: boolean }[]>;
   trash(path: string): Promise<void>;
+  remove(path: string): Promise<void>;
   exec(cmd: string, cwd?: string): Promise<ExecResult>;
   now(): number;
 }

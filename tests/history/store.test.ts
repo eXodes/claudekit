@@ -65,6 +65,8 @@ describe("HistoryStore", () => {
     expect(await store.prune({ maxEntries: 1 })).toBe(1);
     expect((await store.entries()).map((e) => e.id)).toEqual([e3.id]);
     expect(blobs(host).sort()).toEqual([`${dir}/blobs/${h2}`, `${dir}/blobs/${h3}`].sort());
+    expect(host.files.has(`${dir}/blobs/${h1}`)).toBe(false);
+    expect(host.trashed).toEqual([]);
   });
 
   it("prune keeps blobs referenced by state.json", async () => {

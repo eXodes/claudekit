@@ -60,6 +60,9 @@ export function createMemoryHost(
       for (const k of [...fs.keys()]) if (k === path || k.startsWith(`${path}/`)) fs.delete(k);
       host.trashed.push(path);
     },
+    async remove(p) {
+      fs.delete(resolve(x(p)));
+    },
     async exec(cmd) {
       host.execs.push(cmd);
       return handlers[cmd] ?? { stdout: "", stderr: "", code: 0 };
