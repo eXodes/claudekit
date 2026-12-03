@@ -1,0 +1,19 @@
+docs/superpowers/specs/2026-12-04-artifact-deploy-design.md
+  s_4f1595c5636474::t_9577d586df1c2a 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "44c97fab9bd57b284f2d86f0c91972073bcde5de",
+  "prompts": {},
+  "sessions": {
+    "s_4f1595c5636474": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12ad9f3b-acb4-4e2a-a626-91c5fecde4da",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Exo Des <9076458+eXodes@users.noreply.github.com>"
+    }
+  }
+}
