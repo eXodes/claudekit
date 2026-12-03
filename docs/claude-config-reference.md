@@ -265,8 +265,8 @@ A plugin enabled only in project settings does not load until installed locally:
 
 | Route | How | Supported? |
 | --- | --- | --- |
-| Settings key | set `"<name>@<marketplace>": true|false` under `enabledPlugins` in the chosen scope file | documented key; manual route |
-| CLI | `claude plugin enable <plugin> [--scope user|project|local]`, `claude plugin disable <plugin> [--scope ...]`, `claude plugin disable --all` | **preferred**: validates dependencies, org locks; scope auto-detected local, project, user |
+| Settings key | set `"<name>@<marketplace>": true\|false` under `enabledPlugins` in the chosen scope file | documented key; manual route |
+| CLI | `claude plugin enable <plugin> [--scope user\|project\|local]`, `claude plugin disable <plugin> [--scope ...]`, `claude plugin disable --all` | **preferred**: validates dependencies, org locks; scope auto-detected local, project, user |
 | In session | `/plugin` panel; `/reload-plugins` | UI |
 
 Behaviours the app must mirror: a higher-precedence scope can override (`Disabled in ~/.claude/settings.json but still loads`); to opt out of a project-enabled plugin set `false` in `.claude/settings.local.json`; enable fails if dependencies are missing; disable fails if another enabled plugin depends on it or the org requires it (synced); already-in-goal-state exits 1. Plugin-key writes for a scope not declaring the plugin: allowed only if the scope outranks the declaring one (writes an override).
@@ -275,11 +275,11 @@ Behaviours the app must mirror: a higher-precedence scope can override (`Disable
 
 | Action | CLI (preferred) | Settings route |
 | --- | --- | --- |
-| Install | `claude plugin install <plugin> [-s user|project|local] [--config k=v] [--json]` (alias `i`); default scope user | writes `enabledPlugins`; also fetches files and records `installed_plugins.json`. Setting the key alone does NOT install (declared, not fetched) except `extraKnownMarketplaces`-backed auto-fetch of enabled plugins at session start. Treat key-only as UNVERIFIED for "install" |
+| Install | `claude plugin install <plugin> [-s user\|project\|local] [--config k=v] [--json]` (alias `i`); default scope user | writes `enabledPlugins`; also fetches files and records `installed_plugins.json`. Setting the key alone does NOT install (declared, not fetched) except `extraKnownMarketplaces`-backed auto-fetch of enabled plugins at session start. Treat key-only as UNVERIFIED for "install" |
 | Uninstall | `claude plugin uninstall <plugin> [-s scope] [--keep-data] [--prune] [-y]` (aliases `remove`, `rm`); default scope user | |
-| Update | `claude plugin update <plugin> [-s user|project|local|managed]` | |
+| Update | `claude plugin update <plugin> [-s user\|project\|local\|managed]` | |
 | List | `claude plugin list [--json] [--available]` | |
-| Marketplace add | `claude plugin marketplace add <source> [--scope user|project|local] [--sparse paths] [--json]` | adds entry to `extraKnownMarketplaces` |
+| Marketplace add | `claude plugin marketplace add <source> [--scope user\|project\|local] [--sparse paths] [--json]` | adds entry to `extraKnownMarketplaces` |
 | Marketplace list | `claude plugin marketplace list [--json]` | |
 | Marketplace remove | `claude plugin marketplace remove <name> [--scope ...]` (alias `rm`). WARNING: removing from the last scope deletes the cache AND uninstalls every plugin from it | |
 | Marketplace update | `claude plugin marketplace update <name>` | |
@@ -366,9 +366,9 @@ Two separate questions per key path: "verified to exist" (safe to read and track
 
 | Key path | Meaning | Verified to exist (read) | Supported to write |
 | --- | --- | --- | --- |
-| `mcpServers` (top level) | user-scope MCP servers | VERIFIED (mcp-quickstart) | yes, via `claude mcp add|add-json|remove --scope user` (key-path patch only as fallback) |
+| `mcpServers` (top level) | user-scope MCP servers | VERIFIED (mcp-quickstart) | yes, via `claude mcp add\|add-json\|remove --scope user` |
 | `projects` (object keyed by absolute path) | project map used for discovery | VERIFIED (mcp, claude-directory `claude purge`) | no (read-only; never add or remove project entries) |
-| `projects["<path>"].mcpServers` | local-scope MCP servers | VERIFIED (mcp) | yes, via `claude mcp add|add-json|remove --scope local` run in that project (key-path patch only as fallback) |
+| `projects["<path>"].mcpServers` | local-scope MCP servers | VERIFIED (mcp) | yes, via `claude mcp add\|add-json\|remove --scope local` run in that project |
 | `projects["<path>"].disabledMcpServers` | per-project disabled MCP list | VERIFIED (mcp) | NO, read-only. Documented as storage only; supported route is the `/mcp` panel (UNVERIFIED as a hand-edit interface) |
 | `projects["<path>"].enabledMcpServers` | per-project opt-in list for default-off built-ins | VERIFIED (mcp) | NO, read-only (same reason) |
 | `projects["<path>"].hasTrustDialogAccepted` | per-project trust decision | VERIFIED (permissions, mcp) | NO, read-only (security-relevant) |
@@ -435,11 +435,11 @@ Source: https://modelcontextprotocol.io/docs/develop/connect-local-servers, http
 | Object | Read | Enable / disable | Add / remove | Basis |
 | --- | --- | --- | --- | --- |
 | Settings keys (sec. 3) | yes | n/a (edit value) | n/a | JSON key patch, VERIFIED |
-| Plugin | settings + `installed_plugins.json` + `claude plugin list --json` | `claude plugin enable|disable --scope`, fallback `enabledPlugins` patch | `claude plugin install|uninstall`, marketplace add/remove | VERIFIED CLI |
+| Plugin | settings + `installed_plugins.json` + `claude plugin list --json` | `claude plugin enable\|disable --scope`, fallback `enabledPlugins` patch | `claude plugin install\|uninstall`, marketplace add/remove | VERIFIED CLI |
 | Skill | folder | `skillOverrides` patch | create/delete folder | VERIFIED |
 | Agent / command | file | none documented | create/delete file | VERIFIED (files) |
-| MCP (project `.mcp.json`) | file | `enabledMcpjsonServers` / `disabledMcpjsonServers` patch | `claude mcp add|remove --scope project` or edit file | VERIFIED |
-| MCP (user / local) | `~/.claude.json` key paths | `/mcp` UI only (patching `disabledMcpServers` UNVERIFIED) | `claude mcp add|add-json|remove` | VERIFIED CLI; toggle UNVERIFIED |
+| MCP (project `.mcp.json`) | file | `enabledMcpjsonServers` / `disabledMcpjsonServers` patch | `claude mcp add\|remove --scope project` or edit file | VERIFIED |
+| MCP (user / local) | `~/.claude.json` key paths | `/mcp` UI only (patching `disabledMcpServers` UNVERIFIED) | `claude mcp add\|add-json\|remove` | VERIFIED CLI; toggle UNVERIFIED |
 | Desktop MCP server | `mcpServers` | emulate by remove entry and re-add the stored entry (supported edit; no flag known) | edit `mcpServers`, restart Desktop | add/remove/re-add VERIFIED; flag absence UNVERIFIED |
 | Desktop extension | UNVERIFIED shapes | UI only | UI only | read-only in app |
 | Managed policy (any) | yes | no | no | read-only |
