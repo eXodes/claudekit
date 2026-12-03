@@ -105,7 +105,7 @@
   .app {
     flex: 1;
     display: grid;
-    grid-template-columns: 190px 1fr;
+    grid-template-columns: 200px 1fr;
     min-height: 0;
   }
   main {

@@ -4,6 +4,7 @@
   import Tree from "../components/Tree.svelte";
   import Inspector from "../components/Inspector.svelte";
   import Editor from "../components/Editor.svelte";
+  import Overview from "../components/Overview.svelte";
 
   let editing = $state(false);
   const item = $derived(app.items.find((i) => i.id === app.selected));
@@ -25,7 +26,7 @@
     {:else if item}
       {#key item.id}<Inspector {item} onedit={() => (editing = true)} />{/key}
     {:else}
-      <p class="empty">Select an item to see where it comes from and what overrides it.</p>
+      <Overview />
     {/if}
   </div>
 </div>
@@ -43,9 +44,5 @@
   }
   .tree {
     border-right: 1px solid var(--line);
-  }
-  .empty {
-    color: var(--muted);
-    padding: 0 1.5rem;
   }
 </style>
