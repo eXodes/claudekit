@@ -22,47 +22,53 @@ claude.ai session: its runs start in auto mode and may publish.
 
 | | How | Trade-off |
 |---|---|---|
-| A | Routine with a GitHub trigger only | No YAML or secrets, but no deterministic gates |
-| **B (picked)** | GitHub Actions runs check/test/build, then calls the routine's `/fire` API | Real CI on every PR; the model only publishes. Two systems, experimental API |
+| A (picked) | Cloud task with a GitHub trigger that waits for CI's `gates` check run | No secrets; CI stays the single gate. Each run idles while CI finishes |
+| B (first pick, blocked) | GitHub Actions runs check/test/build, then calls the task's `/fire` API | Real gate before publish, but generating an API token returns 403 `permission_error` on this account |
 | C | Local skill + Claude Code hook after `gh pr create`/`merge` | Only fires from Claude Code sessions |
 
 Ruled out: publishing from `claude-code-action` or `claude -p` in Actions.
 
 ## Design
 
-- **Two routines, one per target.** A `/fire` token is scoped to one routine, so a
-  leaked preview token cannot publish unmerged code to live. The live routine
-  ignores any ref in the run text and always builds `origin/main`.
-- `.github/workflows/ci.yml`: job `gates` (`npm ci`, `npm run check`,
-  `npx vitest run`, `npx vite build`) on PRs into `main` and pushes to `main`.
-  Job `publish` needs `gates`, skips fork PRs, serializes per target with
-  `concurrency` (cancel in progress), and POSTs `sha=… pr=… ref=…` to the
-  matching fire URL. JSON body built with `jq`.
-- Secrets: `PREVIEW_FIRE_URL`, `PREVIEW_FIRE_TOKEN`, `LIVE_FIRE_URL`,
-  `LIVE_FIRE_TOKEN`.
-- `.claude/skills/publish-artifact/SKILL.md` holds the procedure (checkout, build,
-  `get_artifact`, `publish_files` with `base_version`, label). Routines and manual
-  runs share it, and it is versioned with the code.
+- **Two cloud tasks, one per target**, both on `eXodes/claudekit`, Default
+  environment, no connectors:
+  - **ClaudeKit preview publish** (`trig_017GCb6RTrvjAQTJx75rT3B7`): GitHub
+    trigger on `pull_request` opened, synchronize, reopened (draft too), filter
+    base branch = `main`. Checks out the PR head sha from the event.
+  - **ClaudeKit live publish** (`trig_011Pzda3Zfxkn8RoB9H1KLTK`): GitHub trigger
+    on `push`, filter branch = `main`. Always builds `origin/main`, never a sha
+    from the event.
+- `.claude/skills/publish-artifact/SKILL.md` holds the procedure: checkout, wait
+  for the `gates` check run on that commit (polled with `gh api
+  repos/eXodes/claudekit/commits/<sha>/check-runs?check_name=gates`, every 30 s, up
+  to 30 min), build, `get_artifact`, `publish_files` with `base_version`, label.
+  Any conclusion other than `success`, or a timeout, stops the run. `gh pr checks`
+  is not used: the cloud GitHub proxy rejects GraphQL, and it authenticates
+  `gh api` itself, so no token or extra environment is needed. Tasks and manual runs share it, and
+  it is versioned with the code. The preview task reads it from the PR checkout,
+  so it works before the skill reaches `main`.
+- `.github/workflows/ci.yml` job `gates` (`npm ci`, `npm run check`,
+  `npx vitest run`, `npx vite build`) runs on PRs into `main` and pushes to `main`.
+  Its check run is the publish gate, so the job name must stay `gates`.
 
-## One-time setup (owner, at claude.ai/code/routines)
+## Setup
 
-1. Install the Claude GitHub App on `eXodes/claudekit`.
-2. Create routine **ClaudeKit preview publish**: repo `eXodes/claudekit`, Default
-   environment, prompt `Run the publish-artifact skill with target preview. Run
-   context follows.` Add an API trigger, generate a token, then
-   `gh secret set PREVIEW_FIRE_URL` and `gh secret set PREVIEW_FIRE_TOKEN`.
-3. Same for **ClaudeKit live publish** with target `live` → `LIVE_FIRE_*`.
-4. Test each with **Run now** before relying on CI.
+Done: the Claude GitHub App is installed on the repo, and both tasks and triggers
+exist at claude.ai/code/routines.
 
 ## Risks
 
-- Routines and `/fire` are research preview. The workflow only checks for a 2xx.
+- Cloud scheduled tasks are research preview.
+- Renaming the `gates` job breaks publishing: every run times out after 30 minutes.
 - The auto-mode classifier may pause before republishing a page with the
   `desktop` capability. The run then waits for approval in its session.
-- No idempotency: re-running the Actions job fires again (same build, harmless).
-- Limits: 30 fires per routine per hour, 100 per account per hour. Runs use
-  subscription usage.
+- Pushes in quick succession start parallel runs; the last publish wins, and a
+  `base_version` conflict makes a run re-read and retry once.
+- GitHub events have per-task and per-account hourly caps. Runs use subscription
+  usage.
+- The tasks' `allowed_tools` has no artifact tool listed; the first run confirms
+  whether publishing works.
 
 ## Left to the builder
 
-Node version in CI (matches local 22), action versions, run-text format.
+Node version in CI (matches local 22), action versions.

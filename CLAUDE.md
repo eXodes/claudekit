@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ClaudeKit: a Svelte 5 + TypeScript app that ships as a single self-contained `dist/index.html`, published as a Claude artifact and installed as a macOS desktop app ("Install as app", `desktop` + `sample` capabilities). It reads, edits, checks and versions real Claude Code / Claude Desktop config files on the user's machine. README.md has the full read/write path table.
 
-Published artifact: https://claude.ai/artifact/WPr38mLgzKMiyy4oZSf6kC. To ship a change, run `npx vite build` and republish `dist/index.html` as that artifact's `index.html`.
+Published artifact: https://claude.ai/artifact/WPr38mLgzKMiyy4oZSf6kC (preview: https://claude.ai/artifact/DeK2xbVmu7RgqQmR7vXacb). CI (`.github/workflows/ci.yml`) runs the gates. Two Claude Code cloud scheduled tasks with GitHub triggers publish: PRs into `main` (opened, synchronize, reopened) go to preview, pushes to `main` go live. Manual fallback: the `publish-artifact` skill (`/publish-artifact preview|live`). Design: `docs/superpowers/specs/2026-12-04-artifact-deploy-design.md`.
 
 ## Commands
 
