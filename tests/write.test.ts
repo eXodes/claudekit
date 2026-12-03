@@ -102,7 +102,7 @@ it("writes through a symlink via the real path only", async () => {
   host.rename = (a, b) => (renames.push([a, b]), r(a, b));
   const res = await writeJsonKey(ctx, P, ["a"], 2, 1, "editor");
   expect(res.ok).toBe(true);
-  expect(renames).toEqual([[`${real}.claudekit-tmp`, real]]);
+  expect(renames.filter(([a]) => !a.startsWith("/app/"))).toEqual([[`${real}.claudekit-tmp`, real]]);
   expect(writes.filter((p) => !p.startsWith("/app/"))).toEqual([`${real}.claudekit-tmp`]);
   expect(JSON.parse(host.files.get(real)!)).toEqual({ a: 2 });
 });
@@ -230,4 +230,18 @@ describe("keyed files", () => {
     const r = await writeJsonKey(ctx, CJ, ["theme"], "light", "dark", "restore", { record: false });
     expect(r).toMatchObject({ ok: true, change: { keyPath: ["theme"], before: await sha256('"dark"'), after: await sha256('"light"') } });
   });
+});
+
+it("copies an existing target to the temp file before writing, so its mode is kept", async () => {
+  host.files.set(P, '{"a":1}\n');
+  const calls: string[] = [];
+  const [c, w] = [host.copy, host.write];
+  host.copy = (a, b) => (calls.push(`copy ${a} ${b}`), c(a, b));
+  host.write = (p, d) => (calls.push(`write ${p}`), w(p, d));
+  expect((await writeJsonKey(ctx, P, ["a"], 2, 1, "editor")).ok).toBe(true);
+  const T = `${P}.claudekit-tmp`;
+  expect(calls.filter((x) => !x.includes(" /app/"))).toEqual([`copy ${P} ${T}`, `write ${T}`]);
+  calls.length = 0;
+  expect((await writeText(ctx, "/n/new.md", "x", null, "editor")).ok).toBe(true);
+  expect(calls.filter((x) => !x.includes(" /app/"))).toEqual(["write /n/new.md.claudekit-tmp"]);
 });

@@ -14,6 +14,8 @@ export function fakeDesktop(host: MemoryHost, opts: FakeOpts = {}) {
     },
     mkdir: async () => {},
     writeFile: (p: string, d: string) => host.write(p, d),
+    appendFile: (p: string, d: string) => host.append(p, d),
+    copyFile: (a: string, b: string) => host.copy(a, b),
     rename: (a: string, b: string) => host.rename(a, b),
     realpath: (p: string) => host.realpath(p),
     async lstat(p: string) {

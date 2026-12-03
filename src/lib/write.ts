@@ -116,6 +116,8 @@ async function commit(
       const before = b === null ? null : await store.put(b);
       const after = a === null ? null : await store.put(a);
       tmp = `${real}.claudekit-tmp`;
+      // copying first keeps the original file mode (a 0600 file must not come back 0644)
+      if (current !== null) await host.copy(real, tmp);
       await host.write(tmp, p.next);
       await host.rename(tmp, real);
       tmp = null;

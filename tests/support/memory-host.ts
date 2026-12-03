@@ -26,6 +26,14 @@ export function createMemoryHost(
     async write(p, data) {
       fs.set(resolve(x(p)), data);
     },
+    async append(p, data) {
+      fs.set(resolve(x(p)), (fs.get(resolve(x(p))) ?? "") + data);
+    },
+    async copy(a, b) {
+      const data = fs.get(resolve(x(a)));
+      if (data === undefined) throw new Error(`ENOENT: ${a}`);
+      fs.set(resolve(x(b)), data);
+    },
     async rename(a, b) {
       const from = resolve(x(a));
       const data = fs.get(from);

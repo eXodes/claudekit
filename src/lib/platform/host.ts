@@ -9,6 +9,8 @@ export interface Host {
   home: string;
   read(path: string): Promise<string | null>;
   write(path: string, data: string): Promise<void>;
+  append(path: string, data: string): Promise<void>;
+  copy(from: string, to: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
   realpath(path: string): Promise<string>;
   stat(path: string): Promise<{ size: number; mtimeMs: number; isDir: boolean; isLink: boolean } | null>;

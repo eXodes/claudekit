@@ -24,11 +24,14 @@ export class HistoryStore {
 
   static async open(host: Host, dir: string): Promise<HistoryStore> {
     const raw = await host.read(`${dir}/state.json`);
-    let state: Record<string, string | null> = {};
     try {
-      if (raw) state = JSON.parse(raw);
+      const state = raw === null ? null : JSON.parse(raw);
+      if (state && typeof state === "object" && !Array.isArray(state)) return new HistoryStore(host, dir, state);
     } catch {}
-    return new HistoryStore(host, dir, state);
+    // missing or corrupt: replay the log so prune never collects current blobs
+    const store = new HistoryStore(host, dir, {});
+    for (const e of await store.load()) for (const f of e.files) store.state[stateKey(f.path, f.keyPath)] = f.after;
+    return store;
   }
 
   async put(content: string): Promise<string> {
@@ -50,8 +53,7 @@ export class HistoryStore {
 
   private async appendNow(e: Omit<Entry, "id" | "ts">): Promise<Entry> {
     const entry: Entry = { id: crypto.randomUUID(), ts: this.host.now(), ...e };
-    const log = (await this.host.read(`${this.dir}/log.jsonl`)) ?? "";
-    await this.host.write(`${this.dir}/log.jsonl`, `${log}${JSON.stringify(entry)}\n`);
+    await this.host.append(`${this.dir}/log.jsonl`, `${JSON.stringify(entry)}\n`);
     for (const f of entry.files) this.state[stateKey(f.path, f.keyPath)] = f.after;
     await this.saveState();
     return entry;
@@ -92,7 +94,7 @@ export class HistoryStore {
     }
     if (opts.maxEntries !== undefined) keep = keep.slice(Math.max(0, keep.length - opts.maxEntries));
     if (keep.length !== all.length) {
-      await this.host.write(`${this.dir}/log.jsonl`, keep.map((e) => `${JSON.stringify(e)}\n`).join(""));
+      await this.replace(`${this.dir}/log.jsonl`, keep.map((e) => `${JSON.stringify(e)}\n`).join(""));
     }
     const live = new Set<string>();
     for (const h of Object.values(this.state)) if (h) live.add(h);
@@ -119,7 +121,12 @@ export class HistoryStore {
     return out;
   }
 
+  private async replace(path: string, data: string) {
+    await this.host.write(`${path}.tmp`, data);
+    await this.host.rename(`${path}.tmp`, path);
+  }
+
   private saveState() {
-    return this.host.write(`${this.dir}/state.json`, JSON.stringify(this.state));
+    return this.replace(`${this.dir}/state.json`, JSON.stringify(this.state));
   }
 }

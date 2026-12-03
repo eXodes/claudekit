@@ -6,14 +6,19 @@ const orNull = async <T>(p: Promise<T>): Promise<T | null> => p.catch((e) => (mi
 export async function createDesktopHost(d: ClaudeDesktop): Promise<Host> {
   const home = await d.os.homedir();
   const x = (p: string) => expandHome(home, p);
+  const mkdirFor = (path: string) => d.fs.mkdir(path.slice(0, path.lastIndexOf("/")) || "/", { recursive: true });
   return {
     home,
     read: (p) => orNull(d.fs.readFile(x(p), "utf8")),
     async write(p, data) {
-      const path = x(p);
-      await d.fs.mkdir(path.slice(0, path.lastIndexOf("/")) || "/", { recursive: true });
-      await d.fs.writeFile(path, data, "utf8");
+      await mkdirFor(x(p));
+      await d.fs.writeFile(x(p), data, "utf8");
     },
+    async append(p, data) {
+      await mkdirFor(x(p));
+      await d.fs.appendFile(x(p), data, "utf8");
+    },
+    copy: (a, b) => d.fs.copyFile(x(a), x(b)),
     rename: (a, b) => d.fs.rename(x(a), x(b)),
     realpath: (p) => d.fs.realpath(x(p)),
     async stat(p) {

@@ -104,13 +104,41 @@ describe("HistoryStore", () => {
 
   it("a failed append does not poison later ones", async () => {
     const { host, store } = await setup();
-    const write = host.write;
-    host.write = async () => {
+    const append = host.append;
+    host.append = async () => {
       throw new Error("disk");
     };
     await expect(store.append({ source: "editor", files: [] })).rejects.toThrow("disk");
-    host.write = write;
+    host.append = append;
     await store.append({ source: "editor", files: [] });
     expect(await store.entries()).toHaveLength(1);
+  });
+
+  it("appends to the log and replaces state.json via tmp + rename", async () => {
+    const { host, store } = await setup();
+    const calls: string[] = [];
+    const [a, w, r] = [host.append, host.write, host.rename];
+    host.append = (p, d) => (calls.push(`append ${p}`), a(p, d));
+    host.write = (p, d) => (calls.push(`write ${p}`), w(p, d));
+    host.rename = (x, y) => (calls.push(`rename ${x} ${y}`), r(x, y));
+    await store.append({ source: "editor", files: [] });
+    expect(calls).toEqual([`append ${dir}/log.jsonl`, `write ${dir}/state.json.tmp`, `rename ${dir}/state.json.tmp ${dir}/state.json`]);
+  });
+
+  it("rebuilds a corrupt or missing state.json from the log, so prune keeps current blobs", async () => {
+    for (const bad of ["{not json", null]) {
+      const { host, store } = await setup();
+      const [h1, h2, k] = [await store.put("1"), await store.put("2"), await store.put('"k"')];
+      await store.append({ source: "editor", files: [{ path: "/a", before: null, after: h1 }, { path: "/b", keyPath: ["x"], before: null, after: k }] });
+      await store.append({ source: "editor", files: [{ path: "/a", before: h1, after: h2 }] });
+      await store.append({ source: "editor", files: [{ path: "/c", before: null, after: null }] });
+      if (bad === null) host.files.delete(`${dir}/state.json`);
+      else host.files.set(`${dir}/state.json`, bad);
+      const again = await HistoryStore.open(host, dir);
+      expect(again.known("/a")).toBe(h2);
+      expect(again.known("/b", ["x"])).toBe(k);
+      await again.prune({ maxEntries: 1 });
+      expect(blobs(host).sort()).toEqual([`${dir}/blobs/${h2}`, `${dir}/blobs/${k}`].sort());
+    }
   });
 });
