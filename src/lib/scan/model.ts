@@ -7,7 +7,7 @@ import { extensionFiles, MAX_BYTES, readText, type Layer, type Tracked } from ".
 export type Kind = "setting" | "hook" | "mcp" | "plugin" | "skill" | "agent" | "command" | "memory" | "extension";
 export type Item = {
   id: string; kind: Kind; name: string; layer: Layer; project?: string; file: string;
-  keyPath?: string[]; value: unknown; readonly: boolean; fromPlugin?: string; error?: string;
+  keyPath?: string[]; value: unknown; readonly: boolean; fromPlugin?: string; error?: string; disabled?: boolean;
 };
 
 type Ctx = { layer: Layer; project?: string; file: string; readonly: boolean; fromPlugin?: string };
