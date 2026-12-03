@@ -275,3 +275,30 @@ describe("pass, pwd and credential key names", () => {
     for (const k of ["DB_PASS", "password", "passphrase"]) expect(isSecretPath([k]), k).toBe(true);
   });
 });
+
+describe("final review", () => {
+  it("colon rule stays linear on dotted runs and still redacts dotted keys", () => {
+    const t = Date.now();
+    redactText("a.".repeat(40000));
+    expect(Date.now() - t).toBeLessThan(50);
+    expect(redactText("db.password: hunter2")).toBe(`db.password: ${R}`);
+    expect(redactText("api.token: abc123")).toBe(`api.token: ${R}`);
+  });
+  it("redacts quoted keys with = or spaced colons", () => {
+    expect(redactText('"password" = "hunter2"')).toBe(`"password" = ${R}`);
+    expect(redactText("'api_key'='abc123'")).toBe(`'api_key'=${R}`);
+    expect(redactText('"password" : "hunter2"')).toBe(`"password" : ${R}`);
+  });
+  it("redacts the password part of curl -u / --user", () => {
+    expect(redactText("curl -u user:pass https://h")).toBe(`curl -u user:${R} https://h`);
+    expect(redactText("curl --user user:pass https://h")).toBe(`curl --user user:${R} https://h`);
+    expect(redactText("curl --user=user:pass")).toBe(`curl --user=user:${R}`);
+    expect(redactText("curl -u 'user:pa ss' https://h")).toBe(`curl -u 'user:${R}' https://h`);
+    expect(redactText(redactText("curl -u user:pass"))).toBe(`curl -u user:${R}`);
+    const real = { args: ["-u", "me:s3cret"] };
+    expect(redactValue(real)).toEqual({ args: ["-u", `me:${R}`] });
+    expect(mergeProposal(real, redactValue(real))).toEqual({ ok: true, value: real });
+    expect(mergeProposal(real, { args: ["-u", "me:other"] }).ok).toBe(false);
+    expect(redactText("python -u script.py")).toBe("python -u script.py");
+  });
+});

@@ -24,7 +24,14 @@ export const DEFAULT_PREFS: Prefs = {
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const strs = (v: unknown, fallback: string[]) =>
-  Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string"))] : fallback;
+  Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string"))] : [...fallback];
+const validRe = (p: string) => {
+  try {
+    return !!new RegExp(p, "i");
+  } catch {
+    return false;
+  }
+};
 const posInt = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : undefined);
 const oneOf = <T extends string>(v: unknown, set: readonly T[]) => set.find((x) => x === v);
 
@@ -52,7 +59,7 @@ export async function loadPrefs(host: Host, appData: string): Promise<Prefs> {
     disabledChecks: strs(r.disabledChecks, DEFAULT_PREFS.disabledChecks),
     driftMs: typeof r.driftMs === "number" && Number.isInteger(r.driftMs) && r.driftMs >= 2000 ? r.driftMs : DEFAULT_PREFS.driftMs,
     retention: { ...(maxAgeDays && { maxAgeDays }), ...(maxEntries && { maxEntries }) },
-    redactPatterns: strs(r.redactPatterns, DEFAULT_PREFS.redactPatterns),
+    redactPatterns: strs(r.redactPatterns, DEFAULT_PREFS.redactPatterns).filter(validRe),
   };
 }
 

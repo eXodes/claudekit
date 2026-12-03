@@ -39,4 +39,18 @@ describe("prefs", () => {
     expect(h.files.get(F)).toBe(JSON.stringify(p, null, 2) + "\n");
     expect(await loadPrefs(h, A)).toEqual(p);
   });
+
+  it("list fields never alias the defaults", async () => {
+    const p = await loadPrefs(createMemoryHost({ [F]: JSON.stringify({ driftMs: 5000 }) }), A);
+    for (const k of ["projects", "disabledChecks", "redactPatterns"] as const) {
+      expect(p[k]).not.toBe(DEFAULT_PREFS[k]);
+      p[k].push("x");
+      expect(DEFAULT_PREFS[k]).toEqual([]);
+    }
+  });
+
+  it("drops redact patterns that are not valid regular expressions", async () => {
+    const h = createMemoryHost({ [F]: JSON.stringify({ redactPatterns: ["ok_.*", "(", "[a-", "pin"] }) });
+    expect((await loadPrefs(h, A)).redactPatterns).toEqual(["ok_.*", "pin"]);
+  });
 });
