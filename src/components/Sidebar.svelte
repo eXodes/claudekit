@@ -23,8 +23,8 @@
         <Icon name={icon} />
         <span class="label">{label}</span>
         {#if page === "home"}
-          {#if errors}<span class="badge err" aria-label="{errors} {errors === 1 ? 'error' : 'errors'}">{errors}</span>
-          {:else if warnings}<span class="badge warn" aria-label="{warnings} {warnings === 1 ? 'warning' : 'warnings'}">{warnings}</span>{/if}
+          {#if errors}<span class="badge err" role="img" aria-label="{errors} {errors === 1 ? 'error' : 'errors'}">{errors}</span>
+          {:else if warnings}<span class="badge warn" role="img" aria-label="{warnings} {warnings === 1 ? 'warning' : 'warnings'}">{warnings}</span>{/if}
         {/if}
       </a>
     {/each}
