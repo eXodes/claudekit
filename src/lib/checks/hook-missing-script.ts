@@ -15,8 +15,12 @@ function pluginDir(i: Item): string | undefined {
 
 function firstToken(cmd: string): string {
   let out = "", q = "";
-  for (const ch of cmd.trimStart()) {
-    if (q) ch === q ? (q = "") : (out += ch);
+  const t = cmd.trimStart();
+  for (let k = 0; k < t.length; k++) {
+    const ch = t[k];
+    if (q === "'") ch === q ? (q = "") : (out += ch);
+    else if (ch === "\\" && (!q || t[k + 1] === '"' || t[k + 1] === "\\") && k + 1 < t.length) out += t[++k];
+    else if (q) ch === q ? (q = "") : (out += ch);
     else if (ch === '"' || ch === "'") q = ch;
     else if (/\s/.test(ch)) break;
     else out += ch;

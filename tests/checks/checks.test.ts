@@ -12,7 +12,7 @@ import { createMemoryHost } from "../support/memory-host";
 const item = (o: Partial<Item> & Pick<Item, "id" | "kind" | "name">): Item => ({ layer: "global", file: "/f", value: null, readonly: false, ...o });
 const hook = (id: string, command: string, o: Partial<Item> = {}) =>
   item({ id, kind: "hook", name: "PreToolUse", value: { matcher: "Bash", hooks: [{ type: "command", command }] }, ...o });
-const host = createMemoryHost({ "/sp ace/x.sh": "x", "/Users/exo/bin/ok.sh": "x", "/proj/.claude/hooks/a.sh": "x", "/plug/scripts/p.sh": "x" });
+const host = createMemoryHost({ "/sp ace/x.sh": "x", '/a "b"/x.sh': "x", "/Users/exo/bin/ok.sh": "x", "/proj/.claude/hooks/a.sh": "x", "/plug/scripts/p.sh": "x" });
 
 describe("invalid-json", () => {
   it("flags json and frontmatter errors, not others", async () => {
@@ -43,6 +43,14 @@ describe("hook-missing-script", () => {
       hook("a", '"/sp ace/x.sh" --flag'),
       hook("b", '"$CLAUDE_PROJECT_DIR"/.claude/hooks/a.sh', { layer: "project-shared", project: "/proj" }),
       hook("c", "'/sp ace/gone.sh'"),
+    ], host);
+    expect(f.map((x) => [x.itemId, x.message])).toEqual([["c", "Hook script not found: /sp ace/gone.sh"]]);
+  });
+  it("handles backslash escapes", async () => {
+    const f = await hookMissingScript.run([
+      hook("a", "/sp\\ ace/x.sh"),
+      hook("b", '"/a \\"b\\"/x.sh" arg'),
+      hook("c", "/sp\\ ace/gone.sh"),
     ], host);
     expect(f.map((x) => [x.itemId, x.message])).toEqual([["c", "Hook script not found: /sp ace/gone.sh"]]);
   });
@@ -139,9 +147,9 @@ describe("runChecks", () => {
     expect(f.map((x) => x.check)).toEqual(["invalid-json", "invalid-json", "invalid-json"]);
   });
   it("a throwing host.stat loses nothing", async () => {
-    const h = { ...host, stat: async () => { throw new Error("EACCES"); } } as typeof host;
-    const f = await runChecks([hook("h", "/x.sh"), item({ id: "u", kind: "setting", name: "bogus" })], h, []);
-    expect(f.map((x) => x.check)).toEqual(["unknown-setting"]);
+    const h = { ...host, stat: async (p: string) => { if (p === "/denied.sh") throw new Error("EACCES"); return null; } } as typeof host;
+    const f = await runChecks([hook("h", "/denied.sh"), hook("m", "/gone.sh"), item({ id: "u", kind: "setting", name: "bogus" })], h, []);
+    expect(f.map((x) => `${x.check}:${x.itemId}`)).toEqual(["hook-missing-script:m", "unknown-setting:u"]);
   });
   it("isolates a throwing check", async () => {
     const bomb = item({ id: "u", kind: "plugin", name: "p", value: false });
