@@ -110,10 +110,12 @@ export async function detectDrift(
   host: Host,
   store: HistoryStore,
   tracked: Tracked[],
-  opts: { source?: Source; note?: string } = {},
+  opts: { source?: Source; note?: string; only?: (path: string) => boolean } = {},
 ): Promise<Entry | null> {
   const files: FileChange[] = [];
+  const only = opts.only ?? (() => true);
   for (const u of await snapshotAll(host, tracked)) {
+    if (!only(u.path)) continue;
     const before = store.known(u.path, u.keyPath);
     if (u.content === null) {
       if (before !== null) files.push(withKey(u, before, null));
@@ -122,7 +124,7 @@ export async function detectDrift(
     if ((await sha256(u.content)) === before) continue;
     files.push(withKey(u, before, await store.put(u.content)));
   }
-  files.push(...(await missingKnown(host, store, tracked)));
+  files.push(...(await missingKnown(host, store, tracked)).filter((f) => only(f.path)));
   if (!files.length) return null;
   return store.append({ source: opts.source ?? "drift", files, ...(opts.note ? { note: opts.note } : {}) });
 }

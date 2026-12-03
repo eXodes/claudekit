@@ -202,6 +202,34 @@ describe("project .mcp.json servers", () => {
     expect((r as { entry: { files: unknown[] } }).entry.files).toHaveLength(1);
   });
 
+  it("drift after a CLI run leaves unrelated deletions to drift detection", async () => {
+    const { host, ctx } = await setup({ [GS]: "{}", [`${PRJ}/.mcp.json`]: "{}" });
+    const tr: Tracked[] = [{ path: GS, layer: "global", mode: "json" }, { path: `${PRJ}/.mcp.json`, layer: "project-shared", project: PRJ, mode: "json" }];
+    await ctx.store.append({ source: "baseline", files: [{ path: GS, before: null, after: await ctx.store.put("{}") }, { path: `${PRJ}/.mcp.json`, before: null, after: await ctx.store.put("{}") }] });
+    host.files.delete(GS);
+    host.exec = async () => (host.files.set(`${PRJ}/.mcp.json`, '{"y":1}'), { stdout: "", stderr: "", code: 0 });
+    const r = await runAction(ctx, srv, "remove", undefined, [tr[1]]);
+    expect((r as { entry: { files: { path: string }[] } }).entry.files.map((f) => f.path)).toEqual([`${PRJ}/.mcp.json`]);
+  });
+
+  it("records a project .mcp.json the command creates", async () => {
+    const { host, ctx } = await setup({ [GS]: "{}" });
+    host.exec = async () => (host.files.set(`${PRJ}/.mcp.json`, '{"mcpServers":{"a":{}}}'), { stdout: "", stderr: "", code: 0 });
+    const r = await runAction(ctx, srv, "add", { name: "a", json: "{}" }, [{ path: GS, layer: "global", mode: "json" }]);
+    expect(r).toMatchObject({ ok: true, entry: { source: "editor", files: [{ path: `${PRJ}/.mcp.json`, before: null }] } });
+  });
+
+  it("records a scope settings file and keyed ~/.claude.json units the command creates", async () => {
+    const { host, ctx } = await setup({});
+    host.exec = async () => (host.files.set(`${PRJ}/.claude/settings.local.json`, '{"enabledPlugins":{"p@m":true}}'), { stdout: "", stderr: "", code: 0 });
+    const r = await runAction(ctx, plugin("project-local", false, PRJ), "enable", undefined, []);
+    expect(r).toMatchObject({ ok: true, entry: { files: [{ path: `${PRJ}/.claude/settings.local.json`, before: null }] } });
+    host.exec = async () => (host.files.set(CJ, '{"mcpServers":{"u":{}}}'), { stdout: "", stderr: "", code: 0 });
+    const u = item({ kind: "mcp", name: "u", file: CJ, keyPath: ["mcpServers", "u"] });
+    const r2 = await runAction(ctx, u, "add", { name: "u", json: "{}" }, []);
+    expect(r2).toMatchObject({ ok: true, entry: { files: [{ path: CJ, keyPath: ["mcpServers"], before: null }] } });
+  });
+
   it("add rejects non-object json", async () => {
     const { ctx } = await setup({});
     expect(await runAction(ctx, srv, "add", { name: "a", json: "[1]" }, [])).toMatchObject({ ok: false, reason: "invalid" });

@@ -82,12 +82,18 @@ async function patch(ctx: Ctx, file: string, keyPath: string[], next: unknown): 
 
 const SETTINGS = { user: ".claude/settings.json", project: ".claude/settings.json", local: ".claude/settings.local.json" } as const;
 
-// only files the command can write, so unrelated pending edits are not relabeled as "editor"
-function touched(home: string, kind: "plugin" | "mcp", scope: "user" | "project" | "local", project: string | undefined, tracked: Tracked[]): Tracked[] {
-  const root = scope === "user" ? home : project;
-  const p = paths(home);
-  const set = new Set(kind === "plugin" ? [`${root}/${SETTINGS[scope]}`, `${p.claudeDir}/plugins/installed_plugins.json`] : [scope === "project" ? `${root}/.mcp.json` : p.claudeJson]);
-  return tracked.filter((t) => set.has(t.path));
+const LAYER = { user: "global", project: "project-shared", local: "project-local" } as const;
+
+// Files the command can write, including ones it may create, so unrelated pending edits are not relabeled as "editor".
+function touched(ctx: Ctx, kind: "plugin" | "mcp", scope: "user" | "project" | "local", project: string | undefined): Tracked[] {
+  const root = scope === "user" ? ctx.host.home : project;
+  const p = paths(ctx.host.home);
+  const at = (path: string, layer: Tracked["layer"]): Tracked => {
+    const keyPaths = ctx.keyedUnits?.(path);
+    return { path, layer, ...(scope !== "user" && project ? { project } : {}), mode: "json", ...(keyPaths ? { keyPaths } : {}) };
+  };
+  if (kind === "plugin") return [at(`${root}/${SETTINGS[scope]}`, LAYER[scope]), at(`${p.claudeDir}/plugins/installed_plugins.json`, "plugin")];
+  return [scope === "project" ? at(`${root}/.mcp.json`, "project-shared") : at(p.claudeJson, "global")];
 }
 
 export const CLI_TIMEOUT_MS = 120_000;
@@ -103,7 +109,7 @@ async function execCli(host: Host, cmd: string, cwd: string | undefined): Promis
   }
 }
 
-async function cli(ctx: Ctx, args: string, cwd: string | undefined, tracked: Tracked[] | undefined): Promise<ActionResult> {
+async function cli(ctx: Ctx, args: string, cwd: string | undefined, tracked: Tracked[] | undefined, files: Tracked[]): Promise<ActionResult> {
   if (!tracked) return fail("invalid", "tracked files are required to record a CLI action");
   const cmd = `claude ${args}`;
   const bin = await claudeBin(ctx.host);
@@ -121,7 +127,10 @@ async function cli(ctx: Ctx, args: string, cwd: string | undefined, tracked: Tra
   }
   if (res.code !== 0) return fail("io", res.stderr || res.stdout || `Command exited with ${res.code}: ${cmd}`);
   try {
-    return { ok: true, entry: await detectDrift(ctx.host, ctx.store, tracked, { source: "editor", note: cmd }) };
+    const known = new Set(tracked.map((t) => t.path));
+    const only = new Set(files.map((f) => f.path));
+    const all = [...tracked, ...files.filter((f) => !known.has(f.path))];
+    return { ok: true, entry: await detectDrift(ctx.host, ctx.store, all, { source: "editor", note: cmd, only: (p) => only.has(p) }) };
   } catch (e) {
     return fail("io", msg(e));
   }
@@ -171,9 +180,9 @@ async function removeFile(ctx: Ctx, item: Item): Promise<ActionResult> {
 
 async function mcpProject(ctx: Ctx, item: Item, action: Action, input: Record<string, string> | undefined, tracked: Tracked[] | undefined): Promise<ActionResult> {
   const project = item.project!;
-  const t = tracked && touched(ctx.host.home, "mcp", "project", project, tracked);
-  if (action === "remove") return cli(ctx, `mcp remove --scope project -- ${shellQuote(item.name)}`, project, t);
-  if (action === "add") return mcpAdd(ctx, "project", project, input, t);
+  const t = touched(ctx, "mcp", "project", project);
+  if (action === "remove") return cli(ctx, `mcp remove --scope project -- ${shellQuote(item.name)}`, project, tracked, t);
+  if (action === "add") return mcpAdd(ctx, "project", project, input, tracked, t);
   const file = `${project}/.claude/settings.local.json`;
   const [on, off] = action === "enable" ? ["enabledMcpjsonServers", "disabledMcpjsonServers"] : ["disabledMcpjsonServers", "enabledMcpjsonServers"];
   const text = await ctx.host.read(file);
@@ -196,21 +205,21 @@ async function mcpProject(ctx: Ctx, item: Item, action: Action, input: Record<st
   return w;
 }
 
-function mcpAdd(ctx: Ctx, scope: string, cwd: string | undefined, input: Record<string, string> | undefined, tracked: Tracked[] | undefined): Promise<ActionResult> | ActionResult {
+function mcpAdd(ctx: Ctx, scope: string, cwd: string | undefined, input: Record<string, string> | undefined, tracked: Tracked[] | undefined, files: Tracked[]): Promise<ActionResult> | ActionResult {
   const name = need(input, "name");
   if (!name || !MCP_NAME.test(name)) return fail("invalid", "input.name must match [A-Za-z0-9_-]+ and not start with -");
   const j = mcpJson(input);
   if ("ok" in j) return j;
-  return cli(ctx, `mcp add-json --scope ${scope} -- ${shellQuote(name)} ${shellQuote(JSON.stringify(j.json))}`, cwd, tracked);
+  return cli(ctx, `mcp add-json --scope ${scope} -- ${shellQuote(name)} ${shellQuote(JSON.stringify(j.json))}`, cwd, tracked, files);
 }
 
 async function mcpCli(ctx: Ctx, item: Item, action: Action, input: Record<string, string> | undefined, tracked: Tracked[] | undefined): Promise<ActionResult> {
   const scope = scopeOf(item)!;
   const cwd = item.project;
-  const t = tracked && touched(ctx.host.home, "mcp", scope, cwd, tracked);
-  if (action === "remove") return cli(ctx, `mcp remove --scope ${scope} -- ${shellQuote(item.name)}`, cwd, t);
+  const t = touched(ctx, "mcp", scope, cwd);
+  if (action === "remove") return cli(ctx, `mcp remove --scope ${scope} -- ${shellQuote(item.name)}`, cwd, tracked, t);
   if (action !== "add") return fail("invalid", `${action} is not available for this server`);
-  return mcpAdd(ctx, scope, cwd, input, t);
+  return mcpAdd(ctx, scope, cwd, input, tracked, t);
 }
 
 const stashPath = (host: Host) => `${paths(host.home).appData}/desktop-mcp-disabled.json`;
@@ -317,8 +326,7 @@ export async function runAction(
         name = n;
       }
       const yes = action === "remove" ? " -y" : "";
-      const t = tracked && touched(ctx.host.home, "plugin", scope, item.project, tracked);
-      return cli(ctx, `plugin ${verb} --scope ${scope}${yes} -- ${shellQuote(name)}`, item.project, t);
+      return cli(ctx, `plugin ${verb} --scope ${scope}${yes} -- ${shellQuote(name)}`, item.project, tracked, touched(ctx, "plugin", scope, item.project));
     }
     case "file-skill": {
       if (action === "remove") return removeFile(ctx, item);
