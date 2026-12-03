@@ -34,11 +34,11 @@
           <main>
             <div class="drag"></div>
             {#if issues.length}
-              <div class="banner" role="status">
+              <div class="callout warn" role="status">
                 {#each issues as [feature, reason]}<p><b>{feature} unavailable.</b> {reason}</p>{/each}
               </div>
             {/if}
-            <div class="page">
+            <div class="view">
               {#if route.page === "home"}<Home />
               {:else if route.page === "map"}<MapPage />
               {:else if route.page === "effective"}<Effective />
@@ -93,51 +93,14 @@
 {/await}
 
 <style>
-  :global(body) {
-    margin: 0;
-    font: 15px/1.55 system-ui, -apple-system, sans-serif;
-    color: #1f1d1a;
-    background: #faf9f5;
-  }
   .shell {
-    --bg: #faf9f5;
-    --panel: #fff;
-    --side: #f2f0e9;
-    --line: #e3dfd3;
-    --hover: rgb(0 0 0 / 0.05);
-    --sel: #f1dfd5;
-    --text: #1f1d1a;
-    --muted: #6b665c;
-    --accent: #c96442;
-    --err: #b3261e;
-    --warn: #93600a;
-    --add: #e3f2e6;
-    --del: #fbe6e3;
     position: fixed;
     inset: 0;
     display: flex;
     flex-direction: column;
-    font: 13px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     color: var(--text);
     background: var(--bg);
     color-scheme: light dark;
-  }
-  @media (prefers-color-scheme: dark) {
-    .shell {
-      --bg: #1f1e1c;
-      --panel: #272623;
-      --side: #2a2926;
-      --line: #3b3934;
-      --hover: rgb(255 255 255 / 0.06);
-      --sel: #4a3328;
-      --text: #ece9e1;
-      --muted: #a39e93;
-      --accent: #d9774f;
-      --err: #f28b82;
-      --warn: #e2b55c;
-      --add: #1f3a26;
-      --del: #46231f;
-    }
   }
   .app {
     flex: 1;
@@ -151,7 +114,7 @@
     min-height: 0;
     min-width: 0;
   }
-  .page {
+  .view {
     flex: 1;
     min-height: 0;
   }
@@ -160,15 +123,8 @@
     flex: none;
     -webkit-app-region: drag;
   }
-  .banner {
-    margin: 0 1.5rem 0.75rem;
-    padding: 0.4rem 0.75rem;
-    border: 1px solid var(--warn);
-    border-radius: 6px;
-    color: var(--warn);
-  }
-  .banner p {
-    margin: 0;
+  .callout {
+    margin: 0 var(--s5) var(--s3);
   }
   .center {
     max-width: 34rem;
@@ -179,51 +135,8 @@
     font-size: 1.4rem;
     margin: 0 0 0.5rem;
   }
-  .muted {
-    color: var(--muted);
-  }
   .row {
     display: flex;
-    gap: 0.5rem;
-  }
-  code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.92em;
-  }
-  .shell :global(button),
-  .shell :global(.button) {
-    font: inherit;
-    padding: 0.25rem 0.75rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--panel);
-    color: var(--text);
-    text-decoration: none;
-    cursor: default;
-    -webkit-app-region: no-drag;
-  }
-  .shell :global(button:hover:not(:disabled)),
-  .shell :global(.button:hover) {
-    background: var(--hover);
-  }
-  .shell :global(button:disabled) {
-    opacity: 0.5;
-  }
-  .shell :global(button.primary) {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-  }
-  .shell :global(button.danger) {
-    color: var(--err);
-  }
-  .shell :global(input:not([type="checkbox"])),
-  .shell :global(textarea) {
-    font: inherit;
-    padding: 0.35rem 0.5rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--panel);
-    color: var(--text);
+    gap: var(--s2);
   }
 </style>
