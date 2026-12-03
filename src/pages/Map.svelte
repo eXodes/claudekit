@@ -11,12 +11,12 @@
   const MIN_W = 320;
   const base = (p: string) => p.slice(p.lastIndexOf("/") + 1) || p;
 
-  // null = follow the default (first tracked project); "" = all projects
-  let choice = $state<string | null>(null);
+  // "" = all projects
+  let choice = $state("");
   let width = $state(800);
   let box: HTMLDivElement;
 
-  const project = $derived(choice !== null && (choice === "" || app.prefs.projects.includes(choice)) ? choice : (app.prefs.projects[0] ?? ""));
+  const project = $derived(app.prefs.projects.includes(choice) ? choice : "");
   const filter = $derived(project ? { project } : {});
   const g = $derived(graph(app.items, filter));
   const pos = $derived(layout(g, width));
