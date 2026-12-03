@@ -139,7 +139,6 @@
     height: 36px;
     flex: none;
     -webkit-app-region: drag;
-    app-region: drag;
   }
   .banner {
     margin: 0 1.5rem 0.75rem;
@@ -178,7 +177,6 @@
     text-decoration: none;
     cursor: default;
     -webkit-app-region: no-drag;
-    app-region: no-drag;
   }
   .shell :global(button:hover:not(:disabled)),
   .shell :global(.button:hover) {

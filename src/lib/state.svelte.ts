@@ -37,6 +37,9 @@ export function validateText(path: string, text: string): string | null {
   return null;
 }
 
+const EDITABLE = new Set<Item["kind"]>(["setting", "hook", "memory", "agent", "command"]);
+export const canEdit = (i: Item) => EDITABLE.has(i.kind) && !i.readonly && !i.disabled && !i.fromPlugin;
+
 export class App {
   desktop?: ClaudeDesktop;
   host!: Host;
@@ -122,6 +125,7 @@ export class App {
       await this.guard("History baseline", () => ensureBaseline(this.host, this.store, tracked), null);
       const { maxAgeDays, maxEntries } = this.prefs.retention;
       if (maxAgeDays || maxEntries) await this.guard("History pruning", () => this.store.prune(this.prefs.retention), 0);
+      await this.guard("Change tracking", () => detectDrift(this.host, this.store, tracked), null);
       await this.refresh();
       this.phase = "ready";
       this.start();

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createApp, WINDOW_OPTIONS, type App } from "../../src/lib/state.svelte";
+import { canEdit, createApp, WINDOW_OPTIONS, type App } from "../../src/lib/state.svelte";
+import { availableActions } from "../../src/lib/actions";
 import { createMemoryHost, type MemoryHost } from "../support/memory-host";
 import { fakeDesktop } from "../support/fake-desktop";
 import { APP, homeFiles } from "../fixtures/home";
@@ -74,13 +75,22 @@ describe("boot", () => {
     expect(a.items.find((i) => i.name === "old" && i.layer === "desktop")?.disabled).toBe(true);
   });
 
+  it("records a change made while closed during the next boot", async () => {
+    const host = withPrefs();
+    await make().boot(fakeDesktop(host).desktop);
+    host.files.set(`${APP}/CLAUDE.md`, "# changed while closed\n");
+    await make().boot(fakeDesktop(host).desktop);
+    const drift = entries(host).filter((e) => e.source === "drift") as unknown as { files: { path: string }[] }[];
+    expect(drift).toHaveLength(1);
+    expect(drift[0].files.map((f) => f.path)).toEqual([`${APP}/CLAUDE.md`]);
+  });
+
   it("prunes history on boot only when a retention limit is set", async () => {
     const host = withPrefs({ projects: [APP], retention: { maxEntries: 1 } });
     await make().boot(fakeDesktop(host).desktop);
     host.files.set(`${APP}/CLAUDE.md`, "# changed\n");
     const a = make();
     await a.boot(fakeDesktop(host).desktop);
-    await a.tick();
     expect(entries(host).length).toBe(2);
     await make().boot(fakeDesktop(host).desktop);
     expect(entries(host).length).toBe(1);
@@ -131,5 +141,39 @@ describe("drift", () => {
     const es = entries(host);
     expect(es.filter((e) => e.source === "drift")).toHaveLength(0);
     expect(es.filter((e) => e.source === "editor")).toHaveLength(1);
+  });
+});
+
+describe("inspector actions per kind", () => {
+  it("offers Edit only for user-owned settings, hooks, memory, agents and commands", async () => {
+    const host = withPrefs();
+    host.files.set(`${DATA}/desktop-mcp-disabled.json`, JSON.stringify({ old: { command: "x" } }));
+    const a = make();
+    await a.boot(fakeDesktop(host).desktop);
+    const editable = new Set(["setting", "hook", "memory", "agent", "command"]);
+    for (const i of a.items) {
+      const own = !i.readonly && !i.disabled && !i.fromPlugin;
+      expect(canEdit(i), `${i.kind} ${i.name}`).toBe(own && editable.has(i.kind));
+    }
+    const pick = (f: (i: (typeof a.items)[number]) => boolean) => a.items.find(f)!;
+    for (const i of [
+      pick((i) => i.kind === "plugin" && !i.readonly),
+      pick((i) => i.kind === "skill" && i.layer === "global"),
+      pick((i) => i.kind === "mcp" && i.layer === "desktop" && !i.disabled),
+      pick((i) => i.kind === "mcp" && i.disabled === true),
+      pick((i) => i.kind === "extension"),
+    ]) {
+      expect(canEdit(i), `${i.kind} ${i.name}`).toBe(false);
+    }
+    expect(availableActions(pick((i) => i.kind === "mcp" && i.layer === "desktop" && !i.disabled)).length).toBeGreaterThan(0);
+    for (const i of [
+      pick((i) => i.kind === "setting" && i.name === "model" && i.layer === "global"),
+      pick((i) => i.kind === "hook" && i.layer === "global"),
+      pick((i) => i.kind === "memory" && i.layer === "global"),
+      pick((i) => i.kind === "agent" && i.layer === "global"),
+      pick((i) => i.kind === "command" && i.layer === "global"),
+    ]) {
+      expect(canEdit(i), `${i.kind} ${i.name}`).toBe(true);
+    }
   });
 });

@@ -37,7 +37,6 @@
     height: 36px;
     flex: none;
     -webkit-app-region: drag;
-    app-region: drag;
   }
   nav {
     display: flex;

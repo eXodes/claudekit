@@ -1,6 +1,6 @@
 <script lang="ts">
   import { availableActions, type Action } from "../lib/actions";
-  import { app } from "../lib/state.svelte";
+  import { app, canEdit } from "../lib/state.svelte";
   import { href } from "../lib/router.svelte";
   import { effective, type Column } from "../lib/views/effective";
   import type { Item } from "../lib/scan/model";
@@ -29,7 +29,7 @@
   });
   const findings = $derived(app.findings.filter((f) => f.itemId === item.id));
   const actions = $derived(availableActions(item));
-  const editable = $derived(!item.readonly && !item.disabled && !item.fromPlugin);
+  const editable = $derived(canEdit(item));
   const doc = $derived(
     item.value && typeof item.value === "object" && "body" in item.value && "frontmatter" in item.value
       ? (item.value as { frontmatter: Record<string, unknown>; body: string })
