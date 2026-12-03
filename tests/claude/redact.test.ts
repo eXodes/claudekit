@@ -151,3 +151,48 @@ describe("flag-value pairs, case, numbers", () => {
     expect(mergeProposal({}, { apiKey: 5 }).ok).toBe(false);
   });
 });
+
+describe("fix round 1", () => {
+  it("redacts colon-delimited assignments", () => {
+    expect(redactValue({ args: ["mcp-remote", "https://h", "--header", "X-API-Key: abc123secret"] })).toEqual({
+      args: ["mcp-remote", "https://h", "--header", `X-API-Key: ${R}`],
+    });
+    expect(redactText("---\napi_key: abc123secret\npassword: hunter2\nname: x\n---")).toBe(`---\napi_key: ${R}\npassword: ${R}\nname: x\n---`);
+    expect(redactText('{"apiKey": "abc123secret", "n": "v"}')).toBe(`{"apiKey": "${R}", "n": "v"}`);
+    expect(redactText("Authorization: xyz")).toBe(`Authorization: ${R}`);
+    expect(redactText("see https://h/x and note: hi")).toBe("see https://h/x and note: hi");
+  });
+  it("merge guards colon assignments", () => {
+    expect(mergeProposal({ a: "x" }, { a: "X-API-Key: abc" }).ok).toBe(false);
+    const real = { a: "X-API-Key: abc" };
+    expect(mergeProposal(real, redactValue(real))).toEqual({ ok: true, value: real });
+  });
+  it("userinfo regex is linear", () => {
+    const t = Date.now();
+    redactText("//" + ":".repeat(100000));
+    redactText("//a:" + "/".repeat(50000) + "//".repeat(20000));
+    expect(Date.now() - t).toBeLessThan(50);
+  });
+  it("handles escaped quotes", () => {
+    expect(redactText('TOKEN="ab\\" cd ef" x')).toBe(`TOKEN=${R} x`);
+    expect(redactText(`--token 'a\\' b' z`)).toBe(`--token ${R} z`);
+    expect(redactText('{"apiKey": "a\\"b c"}')).toBe(`{"apiKey": "${R}"}`);
+  });
+  it("rejects type changes at a secret leaf but allows deletion", () => {
+    const real = { env: { K: "s" } };
+    for (const bad of [null, true, {}, ["x"]]) expect(mergeProposal(real, { env: { K: bad } }).ok).toBe(false);
+    expect(mergeProposal(real, { env: {} })).toEqual({ ok: true, value: { env: {} } });
+  });
+  it("exempts env references", () => {
+    expect(redactText("--token $MY_TOKEN API_KEY=${K} --api-key ${K} k: $X ?token=$T")).toBe("--token $MY_TOKEN API_KEY=${K} --api-key ${K} k: $X ?token=$T");
+    expect(redactValue({ args: ["--token", "$MY_TOKEN"], env: { A: "${B}", C: "real" } })).toEqual({ args: ["--token", "$MY_TOKEN"], env: { A: "${B}", C: R } });
+    const real = { args: ["--token", "abc"] };
+    expect(mergeProposal(real, { args: ["--token", "$MY_TOKEN"] })).toEqual({ ok: true, value: { args: ["--token", "$MY_TOKEN"] } });
+    expect(mergeProposal({ env: { A: "real" } }, { env: { A: "${B}" } }).ok).toBe(true);
+  });
+  it("covers extra prefixes and raw-token userinfo", () => {
+    for (const t of ["sk_live_abcdefgh1234", "rk_live_abcdefgh1234", "AIzaSyABCDEFGH12345"]) expect(redactText(`k ${t}`)).toBe(`k ${R}`);
+    expect(redactText("https://abcdefghij0123456789@h/x")).toBe(`https://${R}@h/x`);
+    expect(redactText("ssh://git@h/x https://short@h")).toBe("ssh://git@h/x https://short@h");
+  });
+});

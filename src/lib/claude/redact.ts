@@ -1,13 +1,17 @@
 const PH = "‹redacted›";
 const KEY_RE = /token|key|secret|password|auth/i;
-const PREFIX_RE = /(?<![A-Za-z0-9])(?:sk-|ghp_|gho_|github_pat_|xox|AKIA|glpat-)[A-Za-z0-9_\-]{8,}/g;
+const PREFIX_RE = /(?<![A-Za-z0-9])(?:sk-|sk_live_|rk_live_|ghp_|gho_|github_pat_|xox|AKIA|AIza|glpat-)[A-Za-z0-9_\-]{8,}/g;
 const BEARER_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=\-]{8,}/g;
-const USERINFO_RE = /\/\/[^\s\/?#]*:[^\s\/?#]*@/g;
+const USERINFO_RE = /\/\/[^\s\/?#:@]*:[^\s\/?#]*@/g;
+const RAW_USERINFO_RE = /\/\/[A-Za-z0-9_\-]{16,}@/g;
 const QUERY_RE = /([?&])([\w.\-%\[\]]+)=([^&\s#"'<>]+)/g;
-const NAMED_RE = /(?<![\w.?&\-])((?:--?)?[A-Za-z_][\w.\-]*)=("[^"]*"|'[^']*'|\S+)/g;
-
-const SPACED_RE = /(?<![\w.\-])(--?[A-Za-z][\w.\-]*)([ \t]+)(?!-)("[^"]*"|'[^']*'|\S+)/g;
+const QV = `"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'`;
+const NAMED_RE = new RegExp(`(?<![\\w.?&\\-])((?:--?)?[A-Za-z_][\\w.\\-]*)=(${QV}|\\S+)`, "g");
+const SPACED_RE = new RegExp(`(?<![\\w.\\-])(--?[A-Za-z][\\w.\\-]*)([ \\t]+)(?!-)(${QV}|\\S+)`, "g");
+const COLON_RE = new RegExp(`(?<![\\w\\-])(((["']?)[A-Za-z_][\\w.\\-]*)\\3[ \\t]*:[ \\t]*(?:(?:Bearer|Basic)[ \\t]+)?)(${QV}|[^\\s,}]+)`, "g");
 const FLAG_RE = /^--?[A-Za-z][\w.\-]*$/;
+const ENVREF_RE = /^\$(?:\w+|\{\w+\})$/;
+const isRef = (v: string) => ENVREF_RE.test(v.replace(/^(["'])(.*)\1$/, "$2"));
 
 const extraCache = new Map<string, RegExp>();
 const extraRe = (p: string) => {
@@ -24,14 +28,20 @@ export function isSecretPath(keyPath: string[], extraPatterns?: string[]): boole
 const redactStr = (s: string, extra?: string[]) =>
   s
     .replace(USERINFO_RE, `//${PH}@`)
+    .replace(RAW_USERINFO_RE, `//${PH}@`)
     .replace(PREFIX_RE, PH)
     .replace(BEARER_RE, `$1 ${PH}`)
-    .replace(QUERY_RE, (m, sep, name, _v) => (isKeyName(name, extra) ? `${sep}${name}=${PH}` : m))
-    .replace(NAMED_RE, (m, name) => (isKeyName(name, extra) ? `${name}=${PH}` : m))
-    .replace(SPACED_RE, (m, name, sp) => (isKeyName(name, extra) ? `${name}${sp}${PH}` : m));
+    .replace(QUERY_RE, (m, sep, name, v) => (isKeyName(name, extra) && !isRef(v) ? `${sep}${name}=${PH}` : m))
+    .replace(NAMED_RE, (m, name, v) => (isKeyName(name, extra) && !isRef(v) ? `${name}=${PH}` : m))
+    .replace(SPACED_RE, (m, name, sp, v) => (isKeyName(name, extra) && !isRef(v) ? `${name}${sp}${PH}` : m))
+    .replace(COLON_RE, (m, prefix, name, q, v) => {
+      if (!isKeyName(name.replace(/^["']/, ""), extra) || isRef(v)) return m;
+      const vq = /^["']/.test(v) ? v[0] : "";
+      return `${prefix}${vq}${PH}${vq}`;
+    });
 
 const isKeyFlag = (v: unknown, extra?: string[]) => typeof v === "string" && FLAG_RE.test(v) && isKeyName(v, extra);
-const isSecretLeaf = (v: unknown) => typeof v === "string" ? v !== "" : typeof v === "number" || typeof v === "bigint";
+const isSecretLeaf = (v: unknown) => typeof v === "string" ? v !== "" && !isRef(v) : typeof v === "number" || typeof v === "bigint";
 
 export function redactText(s: string): string {
   return redactStr(s);
@@ -53,13 +63,14 @@ const fail = (path: string[], why: string): Merged => ({ ok: false, message: `${
 
 export function mergeProposal(real: unknown, proposed: unknown, keyPath: string[] = [], extra?: string[], force = false): Merged {
   const secret = force || isSecretPath(keyPath, extra);
+  if (secret && isSecretLeaf(real) && !["string", "number", "bigint"].includes(typeof proposed)) return fail(keyPath, "Cannot replace a secret with a non-string value");
   if (typeof proposed === "number" || typeof proposed === "bigint") {
     if (secret && proposed !== real) return fail(keyPath, "Cannot set a secret value");
     return { ok: true, value: proposed };
   }
   if (typeof proposed === "string") {
     if (proposed === real) return { ok: true, value: proposed };
-    if (secret) {
+    if (secret && !isRef(proposed)) {
       if (proposed === PH && (typeof real === "string" || typeof real === "number")) return { ok: true, value: real };
       return fail(keyPath, proposed === PH ? "Placeholder has no real secret to restore" : "Cannot set a secret value");
     }
