@@ -1,0 +1,26 @@
+.claude/skills/publish-artifact/SKILL.md
+  s_be33ffa2cc50b9::t_27ef431625890d 17-18
+docs/superpowers/specs/2026-12-04-artifact-deploy-design.md
+  s_be33ffa2cc50b9::t_27ef431625890d 48-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7d4a33c8edf9269f2ba43c9a7514822e322d9db0",
+  "prompts": {},
+  "humans": {
+    "h_88d401a01dbd20": {
+      "author": "Exo Des <9076458+eXodes@users.noreply.github.com>"
+    }
+  },
+  "sessions": {
+    "s_be33ffa2cc50b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e399f1f-d9f7-49d1-bf1b-e7dd903cdc11",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Exo Des <9076458+eXodes@users.noreply.github.com>"
+    }
+  }
+}
