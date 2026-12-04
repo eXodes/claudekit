@@ -13,8 +13,12 @@
   const results = $derived(quickResults(app.items, query));
   const cur = $derived(Math.max(0, Math.min(sel, results.length - 1)));
 
+  const mac = navigator.platform.startsWith("Mac");
+
   function onWindowKey(e: KeyboardEvent) {
-    if (!e.metaKey || e.key.toLowerCase() !== "k" || e.isComposing) return;
+    // Ctrl+K off macOS. Non-Latin layouts report another e.key, so fall back to the physical key.
+    const k = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === "k" : e.code === "KeyK";
+    if (!(mac ? e.metaKey : e.ctrlKey) || !k || e.isComposing) return;
     e.preventDefault();
     if (e.repeat) return;
     if (dlg.open) return input.focus();
