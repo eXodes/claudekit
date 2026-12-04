@@ -45,8 +45,10 @@ Ruled out: publishing from `claude-code-action` or `claude -p` in Actions.
   Any conclusion other than `success`, or a timeout, stops the run. `gh pr checks`
   is not used: the cloud GitHub proxy rejects GraphQL, and it authenticates
   `gh api` itself, so no token or extra environment is needed. Tasks and manual runs share it, and
-  it is versioned with the code. The preview task reads it from the PR checkout,
-  so it works before the skill reaches `main`.
+  it is versioned with the code. The preview task reads it from `origin/main`,
+  never from the PR checkout, so a PR can't rewrite its own publish rules (slug,
+  gates wait). Its prompt also pins the preview slug. The PR sha is checked out
+  only for the build.
 - `.github/workflows/ci.yml` job `gates` (`npm ci`, `npm run check`,
   `npx vitest run`, `npx vite build`) runs on PRs into `main` and pushes to `main`.
   Its check run is the publish gate, so the job name must stay `gates`.
