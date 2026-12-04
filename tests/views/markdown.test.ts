@@ -18,6 +18,19 @@ describe("markdown", () => {
     expect(inline("[x](javascript:alert(1)) a * b")).toEqual([{ t: "text", v: "[x](javascript:alert(1)) a * b" }]);
   });
 
+  it("keeps globs and products as text, not italics", () => {
+    for (const s of ["Allow Read(*.env) and Read(*.json)", "Bash(git *) and Bash(npm *)", "2*3*4"]) {
+      expect(inline(s)).toEqual([{ t: "text", v: s }]);
+    }
+    expect(inline("an *important* note")[1]).toEqual({ t: "em", c: [{ t: "text", v: "important" }] });
+  });
+
+  it("keeps list numbering across a code block", () => {
+    const blocks = markdown("1. Open settings:\n```json\n{}\n```\n2. Save it");
+    expect(blocks.map((b) => b.t)).toEqual(["ol", "pre", "ol"]);
+    expect(blocks[2]).toMatchObject({ t: "ol", start: 2 });
+  });
+
   it("splits paragraphs, headings and lists, with a list right after a bold line", () => {
     const md = "Intro line\nsecond line\n\n## Title\n**Plugin servers**\n- one\n- `two`\n\n1. first\n2) second";
     expect(markdown(md).map((b) => b.t)).toEqual(["p", "h", "p", "ul", "ol"]);

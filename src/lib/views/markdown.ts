@@ -8,11 +8,13 @@ export type Inline =
 export type Block =
   | { t: "p"; c: Inline[] }
   | { t: "h"; level: number; c: Inline[] }
-  | { t: "ul" | "ol"; items: Inline[][] }
+  | { t: "ul"; items: Inline[][] }
+  | { t: "ol"; start: number; items: Inline[][] }
   | { t: "pre"; v: string };
 
 // Bold may hold one level of italic, as in **opus *now***. Links are http(s) only.
-const INLINE = /`([^`]+)`|\*\*((?:[^*]|\*(?!\*)[^*]*\*)+?)\*\*|\*([^*\s][^*]*?)\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+// Italic needs a word start after its opening * and no word char before it, so globs like *.json, Bash(npm *) and 2*3*4 stay text.
+const INLINE = /`([^`]+)`|\*\*((?:[^*]|\*(?!\*)[^*]*\*)+?)\*\*|(?<![\p{L}\p{N}_*])\*([\p{L}\p{N}_`[](?:[^*]*?[^*\s])?)\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gu;
 
 export function inline(s: string): Inline[] {
   const out: Inline[] = [];
@@ -38,7 +40,7 @@ export function inline(s: string): Inline[] {
 const FENCE = /^\s*```/;
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const UL = /^\s*[-*+]\s+(.*)$/;
-const OL = /^\s*\d+[.)]\s+(.*)$/;
+const OL = /^\s*(\d+)[.)]\s+(.*)$/;
 
 // lazy: covers what chat answers use (paragraphs, headings, flat lists, fences); add nesting and tables if answers need them
 export function markdown(src: string): Block[] {
@@ -64,16 +66,21 @@ export function markdown(src: string): Block[] {
       continue;
     }
     const h = HEADING.exec(line);
-    const item = UL.exec(line) ?? OL.exec(line);
+    const ul = UL.exec(line);
+    const ol = ul ? null : OL.exec(line);
+    const last = out[out.length - 1];
     if (h) {
       flush();
       out.push({ t: "h", level: h[1].length, c: inline(h[2]) });
-    } else if (item) {
+    } else if (ul) {
       flush();
-      const t = UL.test(line) ? "ul" : "ol";
-      const last = out[out.length - 1];
-      if (last?.t === t) last.items.push(inline(item[1]));
-      else out.push({ t, items: [inline(item[1])] });
+      if (last?.t === "ul") last.items.push(inline(ul[1]));
+      else out.push({ t: "ul", items: [inline(ul[1])] });
+    } else if (ol) {
+      flush();
+      if (last?.t === "ol") last.items.push(inline(ol[2]));
+      // keep the source number so steps split by a code block don't restart at 1
+      else out.push({ t: "ol", start: Number(ol[1]), items: [inline(ol[2])] });
     } else {
       para.push(line.trim());
     }

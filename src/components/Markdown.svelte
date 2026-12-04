@@ -21,7 +21,7 @@
     {:else if b.t === "h"}<p class="h">{@render spans(b.c)}</p>
     {:else if b.t === "pre"}<pre>{b.v}</pre>
     {:else if b.t === "ul"}<ul>{#each b.items as it}<li>{@render spans(it)}</li>{/each}</ul>
-    {:else}<ol>{#each b.items as it}<li>{@render spans(it)}</li>{/each}</ol>{/if}
+    {:else}<ol start={b.start}>{#each b.items as it}<li>{@render spans(it)}</li>{/each}</ol>{/if}
   {/each}
 </div>
 
