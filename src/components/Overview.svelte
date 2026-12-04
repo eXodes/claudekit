@@ -10,7 +10,11 @@
   const home = $derived(app.host.home);
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+  // With no scan, no findings is not "all clear".
+  const blocked = $derived(Boolean(app.unavailable["Config scan"] || app.unavailable.Checks));
+
   let entries = $state.raw<Entry[] | null>(null);
+  let seq = 0;
 
   // Every refresh and drift tick reassigns items, so this also picks up new entries.
   $effect(() => {
@@ -19,11 +23,10 @@
   });
 
   async function load() {
-    try {
-      entries = await app.store.entries();
-    } catch {
-      entries = null;
-    }
+    const n = ++seq;
+    const next = await app.store.entries().catch(() => null);
+    if (n !== seq) return; // a newer load started; drop this stale result
+    if (next?.length !== entries?.length || next?.[0]?.id !== entries?.[0]?.id) entries = next;
   }
 </script>
 
@@ -31,14 +34,14 @@
   <div class="page-head">
     {#if o.errors || o.warnings}
       <h1>{plural(o.errors, "error")} · {plural(o.warnings, "warning")}</h1>
-    {:else if app.unavailable.Checks}
+    {:else if blocked}
       <h1>Checks didn't run</h1>
     {:else}
       <h1 class="clear"><Icon name="check" size={20} /> All clear</h1>
     {/if}
   </div>
   {#if !o.errors && !o.warnings}
-    <p class="muted">{app.unavailable.Checks ? "See the banner above for why." : "No errors or warnings in your config."}</p>
+    <p class="muted">{blocked ? "See the banner above for why." : "No errors or warnings in your config."}</p>
   {/if}
 
   {#each o.groups as g (g.check)}
