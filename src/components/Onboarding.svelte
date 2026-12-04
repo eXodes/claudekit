@@ -10,9 +10,9 @@
   };
 </script>
 
-<section>
-  <h1>Pick projects to track</h1>
-  <p>
+<section class="page onboarding">
+  <header class="page-head"><h1>Pick projects to track</h1></header>
+  <p class="muted">
     These folders appear in your Claude Code history. ClaudeKit reads their project config alongside your
     global and Desktop config. You can change this later in Preferences.
   </p>
@@ -38,22 +38,21 @@
 </section>
 
 <style>
-  section {
+  .onboarding {
     max-width: 40rem;
     margin: 0 auto;
-    padding: 3rem 1.5rem;
+    padding-top: var(--s7);
   }
-  h1 {
-    font-size: 1.4rem;
-    margin: 0 0 0.5rem;
+  .page-head {
+    margin-bottom: var(--s2);
   }
   ul {
     list-style: none;
     padding: 0;
-    margin: 1rem 0;
-    border: 1px solid var(--line);
-    border-radius: 8px;
+    margin: var(--s4) 0;
+    border-radius: var(--r-md);
     background: var(--panel);
+    box-shadow: var(--shadow-1);
     max-height: 50vh;
     overflow: auto;
   }
@@ -62,25 +61,22 @@
   }
   label {
     display: flex;
-    gap: 0.5rem;
+    gap: var(--s2);
     align-items: center;
-    padding: 0.4rem 0.75rem;
+    padding: var(--s2) var(--s3);
   }
   span {
     word-break: break-all;
   }
   .missing {
-    color: var(--muted);
+    color: var(--text-2);
   }
   small {
     margin-left: auto;
     white-space: nowrap;
   }
-  .muted {
-    color: var(--muted);
-  }
   .row {
     display: flex;
-    gap: 0.5rem;
+    gap: var(--s2);
   }
 </style>

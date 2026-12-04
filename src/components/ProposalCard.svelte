@@ -41,7 +41,7 @@
 </script>
 
 <article class:done={status === "applied" || status === "discarded"}>
-  <header>
+  <header class="head">
     <div>
       <strong>{item ? `Change ${item.name}` : `Set ${p.keyPath?.join(".") ?? "file"}`}</strong>
       <code>{where}{#if p.keyPath}{" · "}{p.keyPath.join(".")}{/if}</code>
@@ -51,17 +51,17 @@
   {#if p.reason}<p class="reason">{p.reason}</p>{/if}
 
   {#if status === "applied"}
-    <p class="ok">Applied. It is in the Timeline as a Claude change.</p>
+    <p class="callout ok">Applied. It is in the Timeline as a Claude change.</p>
   {:else if status === "discarded"}
     <p class="muted">Discarded.</p>
   {:else if status === "conflict"}
-    <p class="warn">This changed on disk after Claude read it. The current content is shown with the proposal as changes. Ask again to get a fresh proposal.</p>
+    <p class="callout warn">This changed on disk after Claude read it. The current content is shown with the proposal as changes. Ask again to get a fresh proposal.</p>
     <DiffView before={current} after={p.after} />
     <div class="row"><button onclick={() => (status = "discarded")}>Discard</button></div>
   {:else}
-    {#if p.keepsSecrets}<p class="warn">This change keeps your existing secrets and sends them to the new target.</p>{/if}
+    {#if p.keepsSecrets}<p class="callout warn">This change keeps your existing secrets and sends them to the new target.</p>{/if}
     <DiffView before={p.before} after={p.after} />
-    {#if failure}<p class="bad">{failure}</p>{/if}
+    {#if failure}<p class="callout err">{failure}</p>{/if}
     <div class="row">
       <button class="primary" onclick={apply} disabled={status === "applying"}>Apply</button>
       <button onclick={() => (status = "discarded")} disabled={status === "applying"}>Discard</button>
@@ -72,31 +72,31 @@
 <style>
   article {
     display: grid;
-    gap: 0.5rem;
-    padding: 0.75rem;
-    border: 1px solid var(--line);
-    border-radius: 8px;
+    gap: var(--s2);
+    padding: var(--s3);
+    border-radius: var(--r-md);
     background: var(--panel);
+    box-shadow: var(--shadow-1);
   }
   article.done {
     opacity: 0.75;
   }
-  header {
+  .head {
     display: flex;
     justify-content: space-between;
-    gap: 1rem;
+    gap: var(--s4);
   }
-  header div {
+  .head div {
     display: grid;
     min-width: 0;
   }
   code {
-    color: var(--muted);
-    font-size: 12px;
+    color: var(--text-2);
+    font-size: var(--t-sm);
     word-break: break-all;
   }
   a {
-    color: var(--accent);
+    color: var(--link);
   }
   p {
     margin: 0;
@@ -104,20 +104,8 @@
   .reason {
     white-space: pre-wrap;
   }
-  .ok {
-    color: var(--muted);
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .warn {
-    color: var(--warn);
-  }
-  .bad {
-    color: var(--err);
-  }
   .row {
     display: flex;
-    gap: 0.4rem;
+    gap: var(--s2);
   }
 </style>

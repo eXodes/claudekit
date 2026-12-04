@@ -6,6 +6,7 @@
   import { filterEntries, relativeTime, shortPath, sourceLabel, visibleFiles } from "../lib/views/timeline";
   import FileDiff from "../components/FileDiff.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
+  import Icon from "../components/Icon.svelte";
 
   const PAGE = 50;
 
@@ -48,7 +49,7 @@
 </script>
 
 <div class="page">
-  <h1>Timeline</h1>
+  <header class="page-head"><h1>Timeline</h1></header>
   {#if file}
     <p class="filter">
       Changes to <code title={file}>{shortPath(file, home)}</code> · <a href={href("timeline")}>Show all</a>
@@ -61,7 +62,7 @@
     {/key}
   {/if}
 
-  {#if error}<p class="err">{error}</p>{/if}
+  {#if error}<p class="callout err">{error}</p>{/if}
   {#if !loaded}
     <p class="muted">Loading history…</p>
   {:else if !shown.length}
@@ -72,8 +73,8 @@
     {@const files = visibleFiles(e, file)}
     <article class="entry">
       <button class="summary" aria-expanded={!!open[e.id]} onclick={() => (open[e.id] = !open[e.id])}>
-        <span class="chev">{open[e.id] ? "▾" : "▸"}</span>
-        <span class="source {e.source}">{sourceLabel(e)}</span>
+        <span class="chev"><Icon name="chevron" /></span>
+        <span class="badge {e.source === 'drift' ? 'warn' : ''}">{sourceLabel(e)}</span>
         <time datetime={new Date(e.ts).toISOString()} title={new Date(e.ts).toLocaleString()}>{relativeTime(e.ts, now)}</time>
         <span class="files">
           {files.length === 1 ? shortPath(files[0].path, home) : `${files.length} files`}
@@ -107,55 +108,52 @@
 </div>
 
 <style>
-  .page {
-    height: 100%;
-    overflow: auto;
-    box-sizing: border-box;
-    padding: 0 1.5rem 2rem;
-  }
-  h1 {
-    font-size: 1.25rem;
-    margin: 0 0 0.5rem;
-  }
-  .filter,
-  .muted {
-    color: var(--muted);
+  .filter {
+    margin: 0 0 var(--s3);
+    color: var(--text-2);
   }
   .filter a {
-    color: var(--accent);
+    color: var(--link);
   }
-  .err {
-    color: var(--err);
+  .callout {
+    margin-bottom: var(--s3);
   }
   code {
-    font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: var(--t-sm);
   }
   .entry {
-    border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--r-md);
     background: var(--panel);
-    margin-bottom: 0.5rem;
-    padding: 0.35rem 0.75rem;
+    margin-bottom: var(--s2);
+    padding: var(--s1) var(--s3);
+  }
+  .entry:hover {
+    box-shadow: var(--shadow-1);
   }
   .summary {
     width: 100%;
     display: flex;
-    gap: 0.6rem;
-    align-items: baseline;
+    gap: var(--s2);
+    align-items: center;
     text-align: left;
     border-color: transparent;
     background: none;
-    padding: 0.2rem 0;
+    padding: var(--s1) 0;
   }
-  .source {
-    font-weight: 600;
+  .summary:hover:not(:disabled) {
+    background: var(--hover);
   }
-  .source.drift {
-    color: var(--warn);
+  .chev {
+    display: flex;
+    color: var(--text-3);
+    transition: transform 0.1s;
+  }
+  [aria-expanded="true"] .chev {
+    transform: rotate(90deg);
   }
   time,
   .files {
-    color: var(--muted);
+    color: var(--text-2);
   }
   .files {
     flex: 1;
@@ -165,17 +163,17 @@
     white-space: nowrap;
   }
   .note {
-    margin: 0.1rem 0 0.2rem 1.4rem;
-    color: var(--muted);
+    margin: 0 0 var(--s1) var(--s5);
+    color: var(--text-2);
     white-space: pre-wrap;
     word-break: break-word;
   }
   .body {
-    padding: 0 0 0.4rem 1.4rem;
+    padding: 0 0 var(--s2) var(--s5);
   }
   .all {
     display: flex;
-    gap: 0.5rem;
-    margin-top: 0.75rem;
+    gap: var(--s2);
+    margin-top: var(--s3);
   }
 </style>

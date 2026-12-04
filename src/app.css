@@ -1,0 +1,267 @@
+/* lazy: global classes; scope per component if names collide */
+
+:root {
+  --grey-50: #faf9f5;
+  --grey-100: #f2f0e9;
+  --grey-200: #e3dfd3;
+  --grey-300: #cfc9b8;
+  --grey-400: #a39e93;
+  --grey-500: #969084;
+  --grey-550: #716c61;
+  --grey-600: #57534a;
+  --grey-700: #3b3934;
+  --grey-800: #2a2926;
+  --grey-900: #1f1e1c;
+
+  --accent-100: #f4e3db;
+  --accent-200: #ebc5b4;
+  --accent-400: #d9774f;
+  --accent-500: #c96442;
+  --accent-600: #a84f32;
+  --accent-700: #4a3328;
+
+  --bg: var(--grey-50);
+  --panel: #fff;
+  --side: var(--grey-100);
+  --line: var(--grey-200);
+  --hover: rgb(0 0 0 / 0.05);
+  --sel: var(--accent-100);
+  --sel-text: var(--accent-700);
+  --link: var(--accent-600);
+  --text: var(--grey-900);
+  --text-2: var(--grey-600);
+  /* text-3 steps clear 4.5:1 on bg, panel and side in their scheme */
+  --text-3: var(--grey-550);
+  --accent: var(--accent-500);
+  /* accent-500 with white text is only 3.9:1; these pairs clear 4.5:1 in both schemes */
+  --primary: var(--accent-600);
+  --on-primary: #fff;
+  --primary-hover: color-mix(in srgb, var(--primary) 85%, #000);
+  --err: #b3261e;
+  --warn: #93600a;
+  --ok: #2a6e37;
+  /* 8% keeps light-mode warn text on its tint at 4.5:1 */
+  --err-bg: color-mix(in srgb, var(--err) 8%, var(--bg));
+  --warn-bg: color-mix(in srgb, var(--warn) 8%, var(--bg));
+  --ok-bg: color-mix(in srgb, var(--ok) 8%, var(--bg));
+  --add: #e3f2e6;
+  --del: #fbe6e3;
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 64px;
+
+  --t-xs: 11px;
+  --t-sm: 12px;
+  --t-md: 13px;
+  --t-lg: 15px;
+  --t-xl: 20px;
+
+  --r-sm: 6px;
+  --r-md: 8px;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px rgb(0 0 0 / 0.08);
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--grey-900);
+    --panel: var(--grey-800);
+    --side: var(--grey-800);
+    --line: var(--grey-700);
+    --hover: rgb(255 255 255 / 0.06);
+    --sel: var(--accent-700);
+    --sel-text: var(--text);
+    --link: var(--accent-400);
+    --text: var(--grey-100);
+    --text-2: var(--grey-300);
+    --text-3: var(--grey-500);
+    --accent: var(--accent-400);
+    --primary: var(--accent-400);
+    --on-primary: var(--grey-900);
+    --primary-hover: color-mix(in srgb, var(--primary) 85%, #fff);
+    --err: #f28b82;
+    --warn: #e2b55c;
+    --ok: #7cc68a;
+    --add: #1f3a26;
+    --del: #46231f;
+  }
+}
+
+/* Ramps, not aliases: Landing is light-only and renders straight on body. */
+body {
+  margin: 0;
+  font: var(--t-md)/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  color: var(--grey-900);
+  background: var(--grey-50);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+:where(button) {
+  font: inherit;
+  padding: var(--s1) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+  cursor: default;
+  -webkit-app-region: no-drag;
+}
+/* Base and hover sit at zero specificity: hover wins by order, and any class or component rule beats both. */
+:where(button:hover:not(:disabled)) {
+  background: var(--hover);
+}
+button:disabled {
+  opacity: 0.5;
+}
+button.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+button.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+button.danger {
+  color: var(--err);
+}
+
+input:not([type="checkbox"], [type="radio"]),
+textarea,
+select {
+  font: inherit;
+  padding: 0.35rem var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: var(--text);
+}
+
+b,
+strong {
+  font-weight: 600;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+pre {
+  font-family: var(--mono);
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  overflow: auto;
+}
+
+.page {
+  height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 0 var(--s5) var(--s6);
+}
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  margin-bottom: var(--s4);
+}
+.page-head h1 {
+  font-size: var(--t-xl);
+  font-weight: 600;
+  margin: 0;
+}
+.page-head > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+.muted {
+  color: var(--text-2);
+}
+.faint {
+  color: var(--text-3);
+}
+
+.badge {
+  display: inline-block;
+  padding: 0 var(--s2);
+  border-radius: 999px;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--text-2);
+  background: var(--hover);
+}
+.badge.err {
+  color: var(--err);
+  background: var(--err-bg);
+}
+.badge.warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.callout {
+  margin: 0;
+  border-left: 3px solid currentColor;
+  background: var(--panel);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm);
+}
+.callout p {
+  margin: 0;
+}
+.callout.err {
+  color: var(--err);
+  background: var(--err-bg);
+}
+.callout.warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+.callout.ok {
+  color: var(--ok);
+  background: var(--ok-bg);
+}
+
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  text-decoration: none;
+  cursor: pointer;
+}
+.link-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.dot.error {
+  background: var(--err);
+}
+.dot.warning {
+  background: var(--warn);
+}
+.dot.info {
+  background: var(--accent);
+}

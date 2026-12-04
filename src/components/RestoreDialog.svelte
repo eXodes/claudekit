@@ -65,15 +65,15 @@
 <div class="dialog" role="dialog" aria-label={title} tabindex="-1" bind:this={el}>
   <h2>{title}</h2>
   {#if loadError}
-    <p class="err">{loadError}</p>
+    <p class="callout err">{loadError}</p>
   {:else if !plan}
     <p class="muted">Working out what would change…</p>
   {:else if !plan.changes.length}
     <p>Already at this state</p>
   {/if}
   {#if plan?.changes.length}
-    {#if secret}<p class="warn">This restores an older secret. It may have been rotated.</p>{/if}
-    {#if undo && plan.later}<p class="warn">Later changes to these files are also reverted.</p>{/if}
+    {#if secret}<p class="callout warn">This restores an older secret. It may have been rotated.</p>{/if}
+    {#if undo && plan.later}<p class="callout warn">Later changes to these files are also reverted.</p>{/if}
     {#each shown as s}
       <div class="change">
         <p class="label"><code>{fileLabel(s.change, app.host.home)}</code> <span class="muted">{what(s.change)}</span></p>
@@ -90,7 +90,7 @@
       </div>
     {/if}
   {/each}
-  {#if failure}<p class="err" role="alert">{failure}</p>{/if}
+  {#if failure}<p class="callout err" role="alert">{failure}</p>{/if}
   <div class="row">
     {#if plan?.changes.length && !loadError}
       <button class="primary" onclick={restore} disabled={running}>{running ? "Restoring…" : "Restore"}</button>
@@ -101,49 +101,41 @@
 
 <style>
   .dialog {
-    margin: 0 0 1rem;
-    padding: 0.75rem 1rem 1rem;
+    margin: 0 0 var(--s4);
+    padding: var(--s3) var(--s4) var(--s4);
     border: 1px solid var(--accent);
-    border-radius: 8px;
+    border-radius: var(--r-md);
     background: var(--panel);
+    box-shadow: var(--shadow-1);
     outline: none;
   }
   h2 {
-    margin: 0 0 0.5rem;
-    font-size: 1rem;
+    margin: 0 0 var(--s2);
+    font-size: var(--t-lg);
+    font-weight: 600;
+  }
+  .callout {
+    margin-bottom: var(--s3);
   }
   .change {
-    margin-bottom: 0.75rem;
+    margin-bottom: var(--s3);
   }
   .label {
-    margin: 0 0 0.25rem;
+    margin: 0 0 var(--s1);
     word-break: break-all;
   }
   code {
-    font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .err {
-    color: var(--err);
-  }
-  .warn {
-    margin: 0 0 0.75rem;
-    padding: 0.4rem 0.6rem;
-    border: 1px solid var(--warn);
-    border-radius: 6px;
-    color: var(--warn);
+    font-size: var(--t-sm);
   }
   .skipped p {
-    margin: 0.25rem 0;
+    margin: var(--s1) 0;
   }
   .skipped ul {
-    margin: 0 0 0.75rem;
-    padding-left: 1.25rem;
+    margin: 0 0 var(--s3);
+    padding-left: var(--s5);
   }
   .row {
     display: flex;
-    gap: 0.5rem;
+    gap: var(--s2);
   }
 </style>

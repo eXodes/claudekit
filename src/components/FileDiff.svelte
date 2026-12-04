@@ -3,6 +3,7 @@
   import { fileLabel } from "../lib/views/timeline";
   import type { FileChange } from "../lib/history/store";
   import DiffView from "./DiffView.svelte";
+  import Icon from "./Icon.svelte";
 
   let { file, open = false, onrestore }: { file: FileChange; open?: boolean; onrestore: () => void } = $props();
 
@@ -27,14 +28,14 @@
 <div class="file">
   <div class="head">
     <button class="toggle" aria-expanded={shown} onclick={() => (shown = !shown)}>
-      <span class="chev">{shown ? "▾" : "▸"}</span>
+      <span class="chev"><Icon name="chevron" size={14} /></span>
       <code title={file.path}>{fileLabel(file, app.host.home)}</code>
       <span class="kind">{kind}</span>
     </button>
     <button onclick={onrestore}>Restore file</button>
   </div>
   {#if shown}
-    {#if error}<p class="err">{error}</p>
+    {#if error}<p class="callout err">{error}</p>
     {:else if texts}<DiffView before={texts.before} after={texts.after} />
     {:else}<p class="muted">Loading…</p>{/if}
   {/if}
@@ -42,11 +43,11 @@
 
 <style>
   .file {
-    margin-top: 0.5rem;
+    margin-top: var(--s2);
   }
   .head {
     display: flex;
-    gap: 0.5rem;
+    gap: var(--s2);
     align-items: center;
     justify-content: space-between;
   }
@@ -54,25 +55,34 @@
     flex: 1;
     min-width: 0;
     display: flex;
-    gap: 0.4rem;
-    align-items: baseline;
+    gap: var(--s2);
+    align-items: center;
     text-align: left;
     border-color: transparent;
     background: none;
     padding-left: 0;
   }
+  .toggle:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .chev {
+    display: flex;
+    color: var(--text-3);
+    transition: transform 0.1s;
+  }
+  [aria-expanded="true"] .chev {
+    transform: rotate(90deg);
+  }
   code {
-    font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: var(--t-sm);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .kind,
-  .muted {
-    color: var(--muted);
+  .kind {
+    color: var(--text-2);
   }
-  .err {
-    color: var(--err);
-    margin: 0.3rem 0 0;
+  .callout {
+    margin-top: var(--s1);
   }
 </style>

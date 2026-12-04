@@ -10,18 +10,16 @@
 
 <style>
   .diff {
-    margin: 0;
-    padding: 0.5rem 0;
-    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: var(--s2) 0;
+    font: var(--t-sm)/1.5 var(--mono);
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 6px;
-    overflow: auto;
+    border-radius: var(--r-sm);
     max-height: 20rem;
   }
   span {
     display: block;
-    padding: 0 0.75rem;
+    padding: 0 var(--s3);
     white-space: pre;
   }
   .add {

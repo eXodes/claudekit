@@ -134,7 +134,7 @@
     <input type="checkbox" checked={app.prefs.includeDesktop} onchange={(e) => track(app.prefs.projects, e.currentTarget.checked)} disabled={busy} />
     Include Claude Desktop
   </label>
-  {#if trackMsg}<p class="bad">{trackMsg}</p>{/if}
+  {#if trackMsg}<p class="callout err">{trackMsg}</p>{/if}
 
   <h3>Built-in Claude</h3>
   <div class="grid">
@@ -169,8 +169,8 @@
   <p class="muted">One pattern per line. Keys matching a pattern are hidden from Claude, like token or password.</p>
   <textarea bind:value={d.patterns} rows="3" spellcheck="false" aria-label="Extra redaction patterns"></textarea>
 
-  {#if problem && dirty}<p class="bad">{problem}</p>{/if}
-  {#if status}<p class={status.ok ? "muted" : "bad"} role="status">{status.text}</p>{/if}
+  {#if problem && dirty}<p class="callout err">{problem}</p>{/if}
+  {#if status}<p class="callout {status.ok ? 'ok' : 'err'}" role="status">{status.text}</p>{/if}
   <div class="row">
     <button class="primary" onclick={save} disabled={busy || !dirty || !!problem}>Save</button>
     <button onclick={() => (d = snap())} disabled={busy || !dirty}>Revert</button>
@@ -180,15 +180,17 @@
 <style>
   section {
     display: grid;
-    gap: 0.5rem;
+    gap: var(--s2);
   }
   h2 {
-    font-size: 1.05rem;
+    font-size: var(--t-lg);
+    font-weight: 600;
     margin: 0;
   }
   h3 {
-    font-size: 0.95rem;
-    margin: 0.6rem 0 0;
+    font-size: var(--t-md);
+    font-weight: 600;
+    margin: var(--s2) 0 0;
   }
   p {
     margin: 0;
@@ -197,15 +199,15 @@
     list-style: none;
     margin: 0;
     padding: 0;
-    border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--r-md);
     background: var(--panel);
+    box-shadow: var(--shadow-1);
   }
   li {
     display: flex;
-    gap: 0.5rem;
+    gap: var(--s2);
     align-items: center;
-    padding: 0.3rem 0.6rem;
+    padding: var(--s1) var(--s3);
   }
   li + li {
     border-top: 1px solid var(--line);
@@ -217,37 +219,23 @@
   .grid {
     display: grid;
     grid-template-columns: 15rem 14rem;
-    gap: 0.4rem 0.75rem;
+    gap: var(--s2) var(--s3);
     align-items: center;
   }
   .row {
     display: flex;
-    gap: 0.4rem;
+    gap: var(--s2);
   }
   .row input {
     width: 22rem;
   }
   .check {
     display: flex;
-    gap: 0.4rem;
+    gap: var(--s2);
     align-items: center;
-  }
-  select {
-    font: inherit;
-    padding: 0.25rem 0.4rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--panel);
-    color: var(--text);
   }
   textarea {
     max-width: 36rem;
-    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .bad {
-    color: var(--err);
+    font: var(--t-sm)/1.5 var(--mono);
   }
 </style>
